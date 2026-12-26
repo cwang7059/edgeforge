@@ -1047,12 +1047,21 @@ function renderAll() {
 }
 function prevImage() { if (currentIndex > 0) selectFrame(currentIndex - 1); }
 function nextImage() { if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1); }
+function frameHasAnnotations(f) {
+  return !!(f && Array.isArray(f.boxes) && f.boxes.length > 0);
+}
+
 function setStatus(s) {
   if (!frames.length) {
     showToast('请先导入样本');
     return;
   }
   const next = (s === 'pass' || s === 'reject') ? s : 'pending';
+  if ((next === 'pass' || next === 'reject') && !frameHasAnnotations(frames[currentIndex])) {
+    showToast('当前图无标注，无法验收合格/不合格');
+    syncStatusButtons();
+    return;
+  }
   const prev = frames[currentIndex].status || 'pending';
   frames[currentIndex].status = next;
   // 若当前筛选会把本帧滤掉，切回「全部」以免点完消失像没反应
@@ -1071,6 +1080,7 @@ function setStatus(s) {
 }
 function syncStatusButtons() {
   const s = frames[currentIndex]?.status || 'pending';
+  const canQc = frameHasAnnotations(frames[currentIndex]);
   const pending = document.getElementById('status-pending');
   const pass = document.getElementById('status-pass');
   const reject = document.getElementById('status-reject');
@@ -1079,12 +1089,22 @@ function syncStatusButtons() {
     pending.className = `px-2 py-1 rounded-md cursor-pointer ${s === 'pending' ? 'bg-slate-600 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-slate-700/50'}`;
   }
   if (pass) {
-    pass.disabled = false;
-    pass.className = `px-2 py-1 rounded-md cursor-pointer ${s === 'pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10'}`;
+    pass.disabled = !canQc;
+    pass.title = canQc
+      ? '标记质检合格，并跳下一张（快捷键 1）'
+      : '当前图无标注，无法标记合格';
+    pass.className = canQc
+      ? `px-2 py-1 rounded-md cursor-pointer ${s === 'pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10'}`
+      : 'px-2 py-1 rounded-md cursor-not-allowed opacity-40 text-slate-500';
   }
   if (reject) {
-    reject.disabled = false;
-    reject.className = `px-2 py-1 rounded-md cursor-pointer ${s === 'reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-rose-400 hover:bg-rose-500/10'}`;
+    reject.disabled = !canQc;
+    reject.title = canQc
+      ? '标记质检不合格，并跳下一张（快捷键 2）'
+      : '当前图无标注，无法标记不合格';
+    reject.className = canQc
+      ? `px-2 py-1 rounded-md cursor-pointer ${s === 'reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-rose-400 hover:bg-rose-500/10'}`
+      : 'px-2 py-1 rounded-md cursor-not-allowed opacity-40 text-slate-500';
   }
 }
 
