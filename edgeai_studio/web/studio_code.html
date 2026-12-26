@@ -251,6 +251,44 @@
       #trainSplitGutter { display: none; }
       #trainSplitAside, #trainSplitMain { width: auto !important; min-width: 0; max-width: none; }
     }
+    /* 标注页：帧列 / 右侧属性可拖拽 */
+    #annotateWorkspace {
+      --annotate-film-w: 144px;
+      --annotate-right-w: 288px;
+    }
+    #filmstripPanel {
+      width: var(--annotate-film-w) !important;
+      min-width: 96px; max-width: 320px;
+      position: relative;
+    }
+    #annotateRightPanel {
+      width: var(--annotate-right-w) !important;
+      min-width: 220px; max-width: 480px;
+      position: relative;
+    }
+    .annotate-gutter {
+      position: absolute; top: 0; bottom: 0; width: 10px;
+      cursor: col-resize; z-index: 6;
+      touch-action: none; user-select: none;
+    }
+    .annotate-gutter::before {
+      content: ""; position: absolute; top: 16px; bottom: 16px; left: 50%;
+      width: 2px; transform: translateX(-50%); border-radius: 2px;
+      background: #334155; transition: background 0.15s, width 0.15s, box-shadow 0.15s;
+    }
+    .annotate-gutter:hover::before,
+    .annotate-gutter.is-dragging::before {
+      width: 3px; background: #3b82f6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+    }
+    #annotateGutterFilm { right: -5px; }
+    #filmstripPanel.dock-right #annotateGutterFilm { left: -5px; right: auto; }
+    #annotateGutterRight { left: -5px; }
+    body.annotate-split-dragging {
+      cursor: col-resize !important;
+      user-select: none !important;
+    }
+    body.annotate-split-dragging * { cursor: col-resize !important; }
   </style>
 </head>
 <body class="bg-[#0B0F17] text-slate-200 h-screen flex flex-col overflow-hidden select-none font-sans text-xs">
@@ -394,7 +432,7 @@
       </div>
     </div>
 
-    <div class="flex-1 flex overflow-hidden">
+    <div id="annotateWorkspace" class="flex-1 flex overflow-hidden">
       <!-- 左侧工具栏 -->
       <aside class="theme-panel order-1 w-12 bg-[#111827] border-r border-slate-800 flex flex-col items-center py-3 gap-2 shrink-0">
         <button onclick="openImportModal()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-emerald-400 flex items-center justify-center" title="导入图片/文件夹">
@@ -448,7 +486,8 @@
       </main>
 
       <!-- 全高纵向缩略图栏 -->
-      <section id="filmstripPanel" class="theme-subpanel order-2 w-36 bg-[#0F1623] border-x border-slate-800 flex flex-col shrink-0">
+      <section id="filmstripPanel" class="theme-subpanel order-2 bg-[#0F1623] border-x border-slate-800 flex flex-col shrink-0">
+        <div id="annotateGutterFilm" class="annotate-gutter" role="separator" aria-orientation="vertical" aria-label="拖拽调整帧列宽度" title="拖拽调整宽度"></div>
         <div class="p-2 border-b border-slate-800 space-y-2">
           <div class="flex items-center justify-between text-[11px]"><span class="font-medium">帧序列</span><span id="progressText" class="text-emerald-400 font-mono">0/0</span></div>
           <div class="w-full h-1 bg-slate-700 rounded-full overflow-hidden"><div id="progressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div></div>
@@ -463,7 +502,8 @@
       </section>
 
       <!-- 右侧属性工作台 -->
-      <aside class="theme-panel order-5 w-72 bg-[#111827] flex flex-col shrink-0">
+      <aside id="annotateRightPanel" class="theme-panel order-5 bg-[#111827] flex flex-col shrink-0">
+        <div id="annotateGutterRight" class="annotate-gutter" role="separator" aria-orientation="vertical" aria-label="拖拽调整属性栏宽度" title="拖拽调整宽度"></div>
         <div class="theme-subpanel flex border-b border-slate-800 bg-[#0F1623]">
           <button onclick="switchRightTab('objects')" id="tab-objects" class="flex-1 py-2.5 text-center font-medium text-blue-400 border-b-2 border-blue-500">对象 (<span id="objCountBadge">0</span>)</button>
           <button onclick="switchRightTab('labels')" id="tab-labels" class="flex-1 py-2.5 text-center font-medium text-slate-400">标签库 (<span id="lblCountBadge">0</span>)</button>
@@ -581,8 +621,8 @@
               <div class="train-field">
                 <label><span>初始权重</span><span class="train-key">pretrained</span></label>
                 <select id="trainPretrained" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700/80 rounded-xl px-3 text-slate-200">
-                  <option value="yolov8n.pt" selected>yolov8n.pt · 本地预训练（推荐）</option>
-                  <option value="yolov10n.pt">yolov10n.pt · 可能需下载</option>
+                  <option value="yolov8n.pt" selected>yolov8n.pt · 推荐（首次自动缓存到本地）</option>
+                  <option value="yolov10n.pt">yolov10n.pt · 首次自动缓存</option>
                   <option value="weights/yolov10n.pt">weights/yolov10n.pt · 约定路径</option>
                   <option value="yolov10n.yaml">结构初始化 · 随机权重</option>
                 </select>
@@ -1062,17 +1102,27 @@
     function openImportModal() { document.getElementById('importModal').classList.remove('hidden'); }
     let _studioBridgeFrame = null;
     function studioBridge(url) {
-      // 复用隐藏 iframe，避免 location.href / 反复增删节点导致闪烁
-      // 加时间戳：同一 studio:// 命令连续点击也能再次触发导航
-      if (!_studioBridgeFrame) {
-        _studioBridgeFrame = document.createElement('iframe');
-        _studioBridgeFrame.setAttribute('aria-hidden', 'true');
-        _studioBridgeFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px';
-        document.body.appendChild(_studioBridgeFrame);
-      }
+      // 加时间戳：同一 studio:// 连续点击也能再次触发
+      // 优先主框架 location（部分 Qt WebEngine 对 iframe 自定义协议拦截不全）
       const u = String(url || '');
       const sep = u.includes('?') ? '&' : '?';
-      _studioBridgeFrame.src = u + sep + '_ts=' + Date.now();
+      const full = u + sep + '_ts=' + Date.now();
+      try {
+        window.location.href = full;
+      } catch (err) {
+        console.warn('[studioBridge] location failed', err);
+      }
+      try {
+        if (!_studioBridgeFrame) {
+          _studioBridgeFrame = document.createElement('iframe');
+          _studioBridgeFrame.setAttribute('aria-hidden', 'true');
+          _studioBridgeFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px';
+          document.body.appendChild(_studioBridgeFrame);
+        }
+        _studioBridgeFrame.src = full;
+      } catch (err2) {
+        console.warn('[studioBridge] iframe failed', err2);
+      }
     }
     function studioImportImages() {
       const mode = document.getElementById('importMode')?.value || 'replace';
@@ -1217,7 +1267,11 @@
       }
       if (skipRender) return;
       if (pageId === 'dataset') renderDatasetGrid();
-      if (pageId === 'annotate') { renderThumbs(); renderAll(); }
+      if (pageId === 'annotate') {
+        initAnnotateSplit();
+        renderThumbs();
+        renderAll();
+      }
       if (pageId === 'train') {
         initTrainSplit();
         refreshGpuEnv();
@@ -1951,10 +2005,25 @@
     }
     function toggleDockSide() {
       const p = document.getElementById('filmstripPanel'), btn = document.getElementById('dockToggleBtn');
-      if (dockSide === 'left') { dockSide = 'right'; p.classList.replace('order-2','order-4'); btn.textContent = '帧列：右侧 ⇄'; }
-      else { dockSide = 'left'; p.classList.replace('order-4','order-2'); btn.textContent = '帧列：左侧 ⇄'; }
+      if (dockSide === 'left') {
+        dockSide = 'right';
+        p.classList.replace('order-2', 'order-4');
+        p.classList.add('dock-right');
+        btn.textContent = '帧列：右侧 ⇄';
+      } else {
+        dockSide = 'left';
+        p.classList.replace('order-4', 'order-2');
+        p.classList.remove('dock-right');
+        btn.textContent = '帧列：左侧 ⇄';
+      }
     }
-    function toggleFilmstrip() { document.getElementById('collapseThumbBtn').textContent = document.getElementById('filmstripPanel').classList.toggle('hidden') ? '展开' : '收起'; }
+    function toggleFilmstrip() {
+      const panel = document.getElementById('filmstripPanel');
+      const hidden = panel.classList.toggle('hidden');
+      document.getElementById('collapseThumbBtn').textContent = hidden ? '展开' : '收起';
+      const g = document.getElementById('annotateGutterFilm');
+      if (g) g.classList.toggle('hidden', hidden);
+    }
     function toggleEnhancePanel() { document.getElementById('enhancePanel').classList.toggle('hidden'); }
     function applyFilters() {
       let b = Number(document.getElementById('brightSlider').value), c = Number(document.getElementById('contrastSlider').value);
@@ -2418,6 +2487,139 @@
       gutter.addEventListener('dblclick', () => {
         _trainSplitApply(_TRAIN_SPLIT_DEFAULT);
         _trainSplitSave(_TRAIN_SPLIT_DEFAULT);
+      });
+    }
+
+    const _ANN_FILM_KEY = 'edgeai.annotateFilmPx';
+    const _ANN_RIGHT_KEY = 'edgeai.annotateRightPx';
+    const _ANN_FILM_DEFAULT = 144;
+    const _ANN_RIGHT_DEFAULT = 288;
+    let _annotateSplitBound = false;
+
+    function _annotateApplyWidths(filmPx, rightPx) {
+      const ws = document.getElementById('annotateWorkspace');
+      if (!ws) return;
+      if (filmPx != null) ws.style.setProperty('--annotate-film-w', `${Math.round(filmPx)}px`);
+      if (rightPx != null) ws.style.setProperty('--annotate-right-w', `${Math.round(rightPx)}px`);
+    }
+
+    function _annotateLoadWidths() {
+      let film = _ANN_FILM_DEFAULT;
+      let right = _ANN_RIGHT_DEFAULT;
+      try {
+        const f = parseInt(localStorage.getItem(_ANN_FILM_KEY), 10);
+        const r = parseInt(localStorage.getItem(_ANN_RIGHT_KEY), 10);
+        if (Number.isFinite(f)) film = f;
+        if (Number.isFinite(r)) right = r;
+      } catch (_) { /* ignore */ }
+      _annotateApplyWidths(film, right);
+    }
+
+    function _bindAnnotateGutter(gutter, panel, {
+      cssVar, storageKey, defaultPx, minPx, maxPx, invert,
+    }) {
+      if (!gutter || !panel) return;
+      let dragging = false;
+      let startX = 0;
+      let startW = 0;
+      const clamp = (n) => Math.min(maxPx, Math.max(minPx, n));
+      const apply = (px) => {
+        const ws = document.getElementById('annotateWorkspace');
+        if (ws) ws.style.setProperty(cssVar, `${Math.round(px)}px`);
+      };
+      const save = (px) => {
+        try { localStorage.setItem(storageKey, String(Math.round(px))); } catch (_) { /* ignore */ }
+      };
+      const stop = () => {
+        if (!dragging) return;
+        dragging = false;
+        gutter.classList.remove('is-dragging');
+        document.body.classList.remove('annotate-split-dragging');
+        const w = panel.getBoundingClientRect().width;
+        if (w > 0) save(w);
+      };
+      gutter.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragging = true;
+        startX = e.clientX;
+        startW = panel.getBoundingClientRect().width;
+        gutter.classList.add('is-dragging');
+        document.body.classList.add('annotate-split-dragging');
+        try { gutter.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      });
+      gutter.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const delta = e.clientX - startX;
+        const next = clamp(invert ? startW - delta : startW + delta);
+        apply(next);
+      });
+      gutter.addEventListener('pointerup', stop);
+      gutter.addEventListener('pointercancel', stop);
+      gutter.addEventListener('dblclick', () => {
+        apply(defaultPx);
+        save(defaultPx);
+      });
+    }
+
+    function initAnnotateSplit() {
+      if (_annotateSplitBound) {
+        _annotateLoadWidths();
+        return;
+      }
+      const film = document.getElementById('filmstripPanel');
+      const right = document.getElementById('annotateRightPanel');
+      const gFilm = document.getElementById('annotateGutterFilm');
+      const gRight = document.getElementById('annotateGutterRight');
+      if (!film || !right || !gFilm || !gRight) return;
+      _annotateSplitBound = true;
+      _annotateLoadWidths();
+
+      // 帧列在左侧：拉右缘加宽；在右侧：拉左缘加宽（invert）
+      const filmInvert = () => dockSide === 'right';
+      let draggingFilm = false;
+      let startX = 0;
+      let startW = 0;
+      const stopFilm = () => {
+        if (!draggingFilm) return;
+        draggingFilm = false;
+        gFilm.classList.remove('is-dragging');
+        document.body.classList.remove('annotate-split-dragging');
+        const w = film.getBoundingClientRect().width;
+        if (w > 0) {
+          try { localStorage.setItem(_ANN_FILM_KEY, String(Math.round(w))); } catch (_) { /* ignore */ }
+        }
+      };
+      gFilm.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        draggingFilm = true;
+        startX = e.clientX;
+        startW = film.getBoundingClientRect().width;
+        gFilm.classList.add('is-dragging');
+        document.body.classList.add('annotate-split-dragging');
+        try { gFilm.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      });
+      gFilm.addEventListener('pointermove', (e) => {
+        if (!draggingFilm) return;
+        const delta = e.clientX - startX;
+        const next = Math.min(320, Math.max(96, filmInvert() ? startW - delta : startW + delta));
+        _annotateApplyWidths(next, null);
+      });
+      gFilm.addEventListener('pointerup', stopFilm);
+      gFilm.addEventListener('pointercancel', stopFilm);
+      gFilm.addEventListener('dblclick', () => {
+        _annotateApplyWidths(_ANN_FILM_DEFAULT, null);
+        try { localStorage.setItem(_ANN_FILM_KEY, String(_ANN_FILM_DEFAULT)); } catch (_) { /* ignore */ }
+      });
+
+      _bindAnnotateGutter(gRight, right, {
+        cssVar: '--annotate-right-w',
+        storageKey: _ANN_RIGHT_KEY,
+        defaultPx: _ANN_RIGHT_DEFAULT,
+        minPx: 220,
+        maxPx: 480,
+        invert: true,
       });
     }
 
@@ -3001,10 +3203,39 @@
       _syncTrainBtnEnabled();
     }
 
+    let _trainStartForceArmed = false;
+    let _trainStartWatchdog = null;
+
+    function _clearTrainStartWatchdog() {
+      if (_trainStartWatchdog) {
+        clearTimeout(_trainStartWatchdog);
+        _trainStartWatchdog = null;
+      }
+    }
+
+    function _markTrainStartingUi(name) {
+      const dot = document.getElementById('trainStatusDot');
+      const text = document.getElementById('trainStatusText');
+      if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0 ring-4 ring-amber-400/20';
+      if (text) text.textContent = name ? `正在启动 · ${name}` : '正在启动训练…';
+      _showSlowReason('已发送启动请求。若长时间停在此处，请再点一次「启动训练」强制重试。');
+    }
+
     function startTraining() {
-      if (_trainBusy) {
-        showToast('训练进行中，请稍候…');
+      if (_trainBusy && !_trainStartForceArmed) {
+        _trainStartForceArmed = true;
+        showToast('若长时间无进度，请再点一次强制重试');
+        setTimeout(() => { _trainStartForceArmed = false; }, 4000);
         return;
+      }
+      if (_trainBusy && _trainStartForceArmed) {
+        // 强制解除前端卡住态，并通知壳终止旧任务后重开
+        _trainBusy = false;
+        _exportingYolo = false;
+        _pendingStartTrainAfterExport = false;
+        _trainStartForceArmed = false;
+        _clearTrainStartWatchdog();
+        showToast('正在强制重新启动训练…');
       }
       if (_fixTrainEnvBusy) {
         showToast('正在安装训练环境，请稍候完成后再开训');
@@ -3043,7 +3274,16 @@
         _showSlowReason(trainGpuEnv.detail || '');
       }
       if (location.protocol === 'file:') {
+        const name = trainDataset.display_name || '';
         showToast('正在启动训练…');
+        _markTrainStartingUi(name);
+        _setTrainBusy(true);
+        _clearTrainStartWatchdog();
+        _trainStartWatchdog = setTimeout(() => {
+          if (!_trainBusy) return;
+          _showSlowReason('启动超过 90 秒仍无 epoch 进度：可能在下载权重或编译 CUDA。可再点「启动训练」强制重试，或查看控制台日志。');
+          showToast('训练启动较慢，仍在准备中…');
+        }, 90000);
         studioBridge('studio://start-train');
         return;
       }
@@ -3052,6 +3292,8 @@
 
     function onTrainProgress(info) {
       if (!info) return;
+      _trainStartForceArmed = false;
+      if (info.status && info.status !== 'starting') _clearTrainStartWatchdog();
       _setTrainBusy(true);
       const name = info.display_name || info.run_name || 'train';
       const total = Math.max(1, Number(info.total) || 1);
@@ -3069,12 +3311,20 @@
       if (info.recall != null) document.getElementById('metricRecall').textContent = _fmtPct(info.recall);
       const dev = info.device || '…';
       document.getElementById('trainHwInfo').textContent = `${dev} · 耗时 ${_fmtElapsed(info.elapsed_sec)}`;
-      if (info.slow_reason) _showSlowReason(info.slow_reason);
+      if (info.slow_reason) {
+        _showSlowReason(info.slow_reason);
+        // 下载权重阶段也写到状态文案，避免「像没反应」
+        if (info.status === 'starting' && /下载|权重|缓存|镜像/.test(info.slow_reason)) {
+          document.getElementById('trainStatusText').textContent = info.slow_reason;
+        }
+      }
       _upsertTrainCurve(info);
       document.getElementById('trainArtifactCard').classList.add('opacity-50');
     }
 
     function onTrainFinished(info) {
+      _clearTrainStartWatchdog();
+      _trainStartForceArmed = false;
       _setTrainBusy(false);
       trainLastArtifact = info || null;
       const name = (info && (info.display_name || info.run_name)) || 'train';
@@ -3104,17 +3354,19 @@
     }
 
     function onTrainFailed(info) {
+      _clearTrainStartWatchdog();
+      _trainStartForceArmed = false;
       _setTrainBusy(false);
       const msg = (info && info.message) || '训练失败';
       document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 ring-4 ring-rose-500/20';
       document.getElementById('trainStatusText').textContent = '训练失败';
       document.getElementById('trainArtifactCard').classList.add('opacity-50');
       _showSlowReason(msg);
-      document.getElementById('trainGpuTitle').textContent = '训练失败';
-      document.getElementById('trainGpuDetail').textContent = msg;
       const banner = document.getElementById('trainGpuBanner');
-      banner.classList.remove('border-emerald-500/40', 'border-amber-500/40', 'bg-emerald-500/5', 'bg-amber-500/5');
-      banner.classList.add('border-rose-500/40', 'bg-rose-500/5');
+      if (banner) {
+        banner.classList.remove('border-emerald-500/40', 'border-amber-500/40', 'bg-emerald-500/5', 'bg-amber-500/5');
+        banner.classList.add('border-rose-500/40', 'bg-rose-500/5');
+      }
       showToast(msg);
     }
 

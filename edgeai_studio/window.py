@@ -210,13 +210,16 @@ class StudioWebPage(QWebEnginePage):
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):
         if url.scheme() == "studio":
             cmd = (url.host() or url.path().lstrip("/")).lower()
+            print(f"[Studio] nav studio://{cmd} main={is_main_frame}")
             self._host.handle_studio_command(cmd, url)
             return False
         return super().acceptNavigationRequest(url, nav_type, is_main_frame)
 
     def javaScriptConsoleMessage(self, level, message, line, source):
         text = str(message)
-        if "error" in text.lower():
+        # 训练启动相关日志全部打印，便于排查「点了没反应」
+        low = text.lower()
+        if "error" in low or "studio" in low or "train" in low:
             print(f"[Studio JS] {text} ({source}:{line})")
 
 
@@ -250,6 +253,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._last_artifact_dir: str | None = None
         self._labeling_wrapper = None
         self._auto_fix_train_env_done = False
+        self._studio_cmd_at: dict[str, float] = {}
 
         self.view = QWebEngineView(self)
         self.page = StudioWebPage(self)
@@ -382,6 +386,15 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self.showMaximized()
 
     def handle_studio_command(self, cmd: str, url: QUrl | None = None):
+        # 主框架 + iframe 双通道可能连发；短时去重
+        import time as _time
+
+        now = _time.monotonic()
+        last = self._studio_cmd_at.get(cmd, 0.0)
+        if now - last < 0.35 and cmd not in {"minimize", "maximize", "restore", "close"}:
+            return
+        self._studio_cmd_at[cmd] = now
+
         if cmd == "minimize":
             self.showMinimized()
         elif cmd in ("maximize", "restore"):
@@ -1386,76 +1399,97 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._ai_worker = None
 
     def start_train(self):
+        print("[Studio] start_train requested")
         if self._train_worker is not None and self._train_worker.isRunning():
-            self._call_js("onTrainFailed", {"message": "已有训练任务在进行中"})
-            return
+            # 允许强制重启卡住的任务
+            print("[Studio] terminating previous TrainWorker")
+            try:
+                self._train_worker.requestInterruption()
+            except Exception:  # noqa: BLE001
+                pass
+            self._train_worker.terminate()
+            self._train_worker.wait(2000)
+            self._train_worker = None
         self.view.page().runJavaScript(
             "typeof getTrainRequest==='function' ? JSON.stringify(getTrainRequest()) : 'null'",
             self._on_train_request_json,
         )
 
     def _on_train_request_json(self, raw):
-        payload = None
-        if isinstance(raw, dict):
-            payload = raw
-        elif isinstance(raw, str):
-            text = raw.strip()
-            if not text or text == "null":
+        try:
+            payload = None
+            if isinstance(raw, dict):
+                payload = raw
+            elif isinstance(raw, str):
+                text = raw.strip()
+                if not text or text == "null":
+                    payload = None
+                else:
+                    try:
+                        payload = json.loads(text)
+                    except json.JSONDecodeError:
+                        self._call_js(
+                            "onTrainFailed", {"message": "训练参数解析失败"}
+                        )
+                        return
+            elif raw is None:
                 payload = None
             else:
-                try:
-                    payload = json.loads(text)
-                except json.JSONDecodeError:
-                    self._call_js("onTrainFailed", {"message": "训练参数解析失败"})
-                    return
-        elif raw is None:
-            payload = None
-        else:
-            self._call_js(
-                "onTrainFailed",
-                {"message": f"训练参数类型异常：{type(raw).__name__}"},
-            )
-            return
-        if not payload or not payload.get("data_yaml"):
-            self._call_js(
-                "onTrainFailed",
-                {"message": "请先选择或导出训练数据集（data.yaml）"},
-            )
-            return
-        env = probe_gpu_env()
-        if not env.cuda_available:
-            self._call_js(
-                "onTrainFailed",
-                {"message": f"{env.title}。{env.detail}"},
-            )
-            self.push_gpu_status()
-            return
-        try:
-            inspect_train_dataset(payload["data_yaml"])
-            request = parse_train_request(payload, _TRAIN_RUNS_DIR)
-        except ValueError as exc:
-            self._call_js("onTrainFailed", {"message": str(exc)})
-            return
+                self._call_js(
+                    "onTrainFailed",
+                    {"message": f"训练参数类型异常：{type(raw).__name__}"},
+                )
+                return
+            if not payload or not payload.get("data_yaml"):
+                self._call_js(
+                    "onTrainFailed",
+                    {"message": "请先选择或导出训练数据集（data.yaml）"},
+                )
+                return
+            env = probe_gpu_env()
+            if not env.cuda_available:
+                self._call_js(
+                    "onTrainFailed",
+                    {"message": f"{env.title}。{env.detail}"},
+                )
+                self.push_gpu_status()
+                return
+            try:
+                inspect_train_dataset(payload["data_yaml"])
+                request = parse_train_request(payload, _TRAIN_RUNS_DIR)
+            except Exception as exc:  # noqa: BLE001
+                self._call_js("onTrainFailed", {"message": str(exc)})
+                return
 
-        worker = TrainWorker(request, parent=self)
-        worker.progress.connect(self._on_train_progress)
-        worker.finished_ok.connect(self._on_train_finished)
-        worker.failed.connect(self._on_train_failed)
-        worker.finished.connect(self._on_train_thread_finished)
-        self._train_worker = worker
-        self._call_js(
-            "onTrainProgress",
-            {
-                "status": "starting",
-                "epoch": 0,
-                "total": request.epochs,
-                "run_name": request.run_name,
-                "display_name": request.display_name,
-                "device": "",
-                "elapsed_sec": 0,
-            },
-        )
-        worker.start()
+            worker = TrainWorker(request, parent=self)
+            worker.progress.connect(self._on_train_progress)
+            worker.finished_ok.connect(self._on_train_finished)
+            worker.failed.connect(self._on_train_failed)
+            worker.finished.connect(self._on_train_thread_finished)
+            self._train_worker = worker
+            print(
+                f"[Studio] TrainWorker start epochs={request.epochs} "
+                f"data={request.data_yaml}"
+            )
+            self._call_js(
+                "onTrainProgress",
+                {
+                    "status": "starting",
+                    "epoch": 0,
+                    "total": request.epochs,
+                    "run_name": request.run_name,
+                    "display_name": request.display_name,
+                    "device": "",
+                    "elapsed_sec": 0,
+                },
+            )
+            worker.start()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[Studio] start_train error: {exc}")
+            self._call_js(
+                "onTrainFailed",
+                {"message": f"启动训练异常：{exc}"},
+            )
 
     def _on_train_progress(self, info: dict):
         self._call_js("onTrainProgress", info)

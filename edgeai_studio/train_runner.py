@@ -2,14 +2,32 @@
 
 from __future__ import annotations
 
+import os
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _PRETRAINED_DIR = _REPO_ROOT / "userdata" / "pretrained"
+
+# 官方资源 + 国内常用加速镜像（按顺序尝试；校验文件大小防假成功）
+_WEIGHT_URLS: dict[str, list[str]] = {
+    "yolov8n.pt": [
+        "https://hf-mirror.com/Ultralytics/YOLOv8/resolve/main/yolov8n.pt",
+        "https://huggingface.co/Ultralytics/YOLOv8/resolve/main/yolov8n.pt",
+        "https://ghproxy.net/https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.pt",
+        "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.pt",
+    ],
+    "yolov10n.pt": [
+        "https://ghproxy.net/https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10n.pt",
+        "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov10n.pt",
+    ],
+}
 
 
 @dataclass(frozen=True)
@@ -30,8 +48,29 @@ class TrainRequest:
     export_onnx: bool = True
 
 
+def _find_local_weights(name: str) -> Path | None:
+    """查找已有本地权重；忽略明显未下完的小文件。"""
+    candidates = (
+        _PRETRAINED_DIR / name,
+        _REPO_ROOT / "userdata" / "weights" / name,
+        _REPO_ROOT / name,
+        Path.cwd() / name,
+    )
+    for cand in candidates:
+        try:
+            if cand.is_file() and cand.stat().st_size > 1_000_000:
+                return cand.resolve()
+        except OSError:
+            continue
+    return None
+
+
 def resolve_weights(pretrained: str) -> str:
-    """解析初始模型：本地 userdata/pretrained 优先，再回退文件名。"""
+    """解析初始模型：本地 userdata/pretrained 优先。
+
+    不再直接把裸文件名交给 Ultralytics（会默默从 GitHub 慢速下载）。
+    缺失时请走 ensure_local_weights()。
+    """
     raw = (pretrained or "yolov8n.pt").strip() or "yolov8n.pt"
     # yaml 结构：从零训，交给 Ultralytics
     if raw.lower().endswith(".yaml") or raw.lower().endswith(".yml"):
@@ -41,19 +80,124 @@ def resolve_weights(pretrained: str) -> str:
                 return str(cand.resolve())
         return name
 
-    # weights/xxx.pt → 只取文件名在本地查找
     name = Path(raw).name
-    for cand in (
-        _PRETRAINED_DIR / name,
-        _REPO_ROOT / "userdata" / "weights" / name,
-        _REPO_ROOT / name,
-        Path.cwd() / name,
-        Path(raw) if Path(raw).is_file() else None,
-    ):
-        if cand is not None and cand.is_file():
-            return str(cand.resolve())
-    # 回退文件名：可能触发下载（断网需预置）
-    return name
+    if Path(raw).is_file() and Path(raw).stat().st_size > 1_000_000:
+        return str(Path(raw).resolve())
+    found = _find_local_weights(name)
+    if found is not None:
+        return str(found)
+    # 仍返回本地目标路径（尚未下载）；调用方应 ensure
+    _PRETRAINED_DIR.mkdir(parents=True, exist_ok=True)
+    return str((_PRETRAINED_DIR / name).resolve())
+
+
+def ensure_local_weights(
+    pretrained: str,
+    *,
+    on_progress: Callable[[str, int], None] | None = None,
+) -> str:
+    """确保权重在 userdata/pretrained；缺失则按镜像列表下载（带进度）。"""
+    raw = (pretrained or "yolov8n.pt").strip() or "yolov8n.pt"
+    if raw.lower().endswith((".yaml", ".yml")):
+        return resolve_weights(raw)
+
+    name = Path(raw).name
+    found = _find_local_weights(name)
+    if found is not None:
+        return str(found)
+
+    urls = list(_WEIGHT_URLS.get(name) or [])
+    if Path(raw).is_file() is False and raw.startswith("http"):
+        urls.insert(0, raw)
+    if not urls:
+        raise RuntimeError(
+            f"本地缺少预训练权重 {name}，且没有可下载地址。"
+            f"请手动放到：{_PRETRAINED_DIR / name}"
+        )
+
+    _PRETRAINED_DIR.mkdir(parents=True, exist_ok=True)
+    dest = _PRETRAINED_DIR / name
+    partial = dest.with_suffix(dest.suffix + ".part")
+    # 清掉仓库根目录可能残留的残缺下载
+    for junk in (_REPO_ROOT / name, Path.cwd() / name):
+        try:
+            if junk.is_file() and junk.stat().st_size < 1_000_000:
+                junk.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    last_err: Exception | None = None
+    for i, url in enumerate(urls):
+        try:
+            if on_progress:
+                on_progress(
+                    f"正在下载预训练权重 {name}（镜像 {i + 1}/{len(urls)}）…",
+                    2,
+                )
+            _download_file(url, partial, on_progress=on_progress, label=name)
+            # yolov8n.pt 约 6.2MB；过小视为镜像返回了错误页
+            min_bytes = 5_000_000 if name.endswith("n.pt") else 1_000_000
+            if partial.stat().st_size < min_bytes:
+                raise RuntimeError(
+                    f"下载文件过小（{partial.stat().st_size} B），可能镜像失败"
+                )
+            partial.replace(dest)
+            if on_progress:
+                on_progress(f"权重已缓存：{dest}", 5)
+            return str(dest.resolve())
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError:
+                pass
+            continue
+
+    raise RuntimeError(
+        f"无法获取预训练权重 {name}。"
+        f"请检查网络，或手动下载后放到：\n  {dest}\n"
+        f"详情：{last_err}"
+    )
+
+
+def _download_file(
+    url: str,
+    dest: Path,
+    *,
+    on_progress: Callable[[str, int], None] | None,
+    label: str,
+) -> None:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "EdgeForge-Studio/1.0"},
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        total = int(resp.headers.get("Content-Length") or 0)
+        done = 0
+        chunk = 256 * 1024
+        last_pct = -1
+        t0 = time.time()
+        with dest.open("wb") as f:
+            while True:
+                buf = resp.read(chunk)
+                if not buf:
+                    break
+                f.write(buf)
+                done += len(buf)
+                if on_progress and total > 0:
+                    pct = min(99, int(done / total * 100))
+                    if pct != last_pct and (pct % 2 == 0 or pct >= 99):
+                        last_pct = pct
+                        mb = done / (1024 * 1024)
+                        total_mb = total / (1024 * 1024)
+                        elapsed = max(0.1, time.time() - t0)
+                        speed = done / elapsed / 1024
+                        on_progress(
+                            f"下载 {label}：{mb:.1f}/{total_mb:.1f} MB"
+                            f"（{speed:.0f} KB/s）",
+                            max(2, min(8, 2 + pct // 20)),
+                        )
 
 
 def parse_train_request(payload: dict, project_dir: Path) -> TrainRequest:
@@ -266,7 +410,6 @@ class TrainWorker(QThread):
         if not env.cuda_available:
             raise RuntimeError(f"{env.title}。{env.detail}")
 
-        weights = resolve_weights(self._req.pretrained)
         project = Path(self._req.project_dir)
         project.mkdir(parents=True, exist_ok=True)
 
@@ -282,9 +425,31 @@ class TrainWorker(QThread):
             total=self._req.epochs,
             device=device_label,
             status="starting",
-            slow_reason=slow_reason,
+            slow_reason=slow_reason or "正在准备预训练权重…",
         )
 
+        def _weight_progress(msg: str, _pct: int) -> None:
+            self._emit_progress(
+                epoch=0,
+                total=self._req.epochs,
+                device=device_label,
+                status="starting",
+                slow_reason=msg,
+            )
+
+        # 禁止把裸文件名交给 Ultralytics（会走 GitHub 慢下载且无界面提示）
+        weights = ensure_local_weights(
+            self._req.pretrained, on_progress=_weight_progress
+        )
+        # 引导 ultralytics 缓存目录到我们的 pretrained，避免再次落到 cwd
+        os.environ.setdefault("YOLO_CONFIG_DIR", str(_REPO_ROOT / "userdata"))
+        self._emit_progress(
+            epoch=0,
+            total=self._req.epochs,
+            device=device_label,
+            status="starting",
+            slow_reason=f"加载权重：{Path(weights).name}",
+        )
         model = YOLO(weights)
         worker = self
 
