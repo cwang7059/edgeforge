@@ -1,0 +1,821 @@
+"""Frameless host: HTML UI unchanged; labeling backend for import/save capability."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6.QtCore import QThread, QUrl, pyqtSignal
+from PyQt6.QtWebEngineCore import QWebEnginePage
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+from edgeai_studio import __appname__, __version__
+from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_safe
+from edgeai_studio.gpu_env import probe_gpu_env
+from edgeai_studio.label_io import load_sidecar_for_image, save_frames_sidecars
+from edgeai_studio.train_dataset import inspect_train_dataset
+from edgeai_studio.train_runner import TrainWorker, parse_train_request
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_DEFAULT_PROTOTYPE = _REPO_ROOT / "docs" / "studio_code.html"
+_TRAIN_RUNS_DIR = _REPO_ROOT / "userdata" / "train_runs"
+
+
+class SaveLabelsWorker(QThread):
+    """Write sidecar JSON off the UI thread so the shell stays responsive."""
+
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, frames: list[dict], parent=None):
+        super().__init__(parent)
+        self._frames = frames
+
+    def run(self) -> None:
+        try:
+            result = save_frames_sidecars(self._frames)
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+            return
+        self.finished_ok.emit(result)
+
+
+class StudioWebPage(QWebEnginePage):
+    def __init__(self, host: "StudioMainWindow"):
+        super().__init__(host.view)
+        self._host = host
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+        if url.scheme() == "studio":
+            cmd = (url.host() or url.path().lstrip("/")).lower()
+            self._host.handle_studio_command(cmd, url)
+            return False
+        return super().acceptNavigationRequest(url, nav_type, is_main_frame)
+
+    def javaScriptConsoleMessage(self, level, message, line, source):
+        text = str(message)
+        if "error" in text.lower():
+            print(f"[Studio JS] {text} ({source}:{line})")
+
+
+class StudioMainWindow(QtWidgets.QMainWindow):
+    """Keep EdgeAI Studio HTML UI; use anylabeling only as hidden import backend."""
+
+    def __init__(self, prototype_path: str | None = None):
+        super().__init__()
+
+        self.setWindowFlags(
+            QtCore.Qt.WindowType.Window
+            | QtCore.Qt.WindowType.FramelessWindowHint
+        )
+        self.setWindowTitle(f"{__appname__}  EdgeAI Studio  v{__version__}")
+        self.setMinimumSize(1280, 800)
+        self.resize(1440, 900)
+        self.setStyleSheet(
+            "QMainWindow { background: #0B0F17; border: none; }"
+            "QWebEngineView { border: none; background: #0B0F17; }"
+        )
+        self.menuBar().hide()
+        self.statusBar().hide()
+
+        self._train_worker: TrainWorker | None = None
+        self._save_worker: SaveLabelsWorker | None = None
+        self._ai_worker: AutoLabelWorker | None = None
+        self._last_artifact_dir: str | None = None
+        self._labeling_wrapper = None
+
+        self.view = QWebEngineView(self)
+        self.page = StudioWebPage(self)
+        self.view.setPage(self.page)
+        self.view.setContextMenuPolicy(
+            QtCore.Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self.view.customContextMenuRequested.connect(self._context_menu)
+        self.setCentralWidget(self.view)
+
+        proto = Path(prototype_path) if prototype_path else _DEFAULT_PROTOTYPE
+        if not proto.is_file():
+            QtWidgets.QMessageBox.critical(
+                self,
+                "缺少原型文件",
+                f"未找到原型 HTML：\n{proto}",
+            )
+            return
+
+        self._prototype_path = proto.resolve()
+        self.view.loadFinished.connect(self._on_prototype_loaded)
+        self._load_prototype()
+
+        QtGui.QShortcut(QtGui.QKeySequence("Alt+F4"), self, activated=self.close)
+        QtGui.QShortcut(QtGui.QKeySequence("Ctrl+W"), self, activated=self.close)
+        QtGui.QShortcut(
+            QtGui.QKeySequence("F11"), self, activated=self.toggle_maximize
+        )
+        QtGui.QShortcut(
+            QtGui.QKeySequence("F5"), self, activated=self.reload_prototype
+        )
+
+    def show_section(self, section: str):
+        if section == "annotate":
+            self.show_annotate()
+            return
+        if section not in ("dataset", "train", "deploy"):
+            return
+        self._call_js_switch_page(section)
+
+    def show_annotate(self):
+        """Stay on product HTML annotate page — do not swap in AnyLabeling chrome."""
+        self.menuBar().clear()
+        self.menuBar().hide()
+        self.statusBar().hide()
+        self._call_js_switch_page("annotate")
+
+    def _ensure_labeling(self) -> bool:
+        if self._labeling_wrapper is not None:
+            return True
+        try:
+            from anylabeling import config as anylabeling_config
+            from anylabeling.config import get_config, get_work_directory
+            from anylabeling.resources import resources as _anylabeling_resources  # noqa: F401
+            from anylabeling.views.labeling.label_wrapper import LabelingWrapper
+        except Exception as exc:  # noqa: BLE001
+            QtWidgets.QMessageBox.critical(
+                self,
+                "无法加载标注模块",
+                "导入 anylabeling 失败，请确认已安装依赖：\n"
+                "pip install -e .\n\n"
+                f"{exc}",
+            )
+            return False
+        try:
+            config_path = os.path.join(get_work_directory(), ".xanylabelingrc")
+            anylabeling_config.current_config_file = config_path
+            config = get_config(config_path)
+            for dock in ("flag_dock", "description_dock"):
+                if dock in config:
+                    config[dock]["show"] = False
+            # Parent must be this QMainWindow (LabelingWidget 用 parent.parent.menuBar)
+            # 但保持隐藏，不替换产品 HTML 界面
+            wrapper = LabelingWrapper(self, config=config)
+            wrapper.hide()
+            wrapper.setFixedSize(1, 1)
+        except Exception as exc:  # noqa: BLE001
+            QtWidgets.QMessageBox.critical(
+                self,
+                "标注后端初始化失败",
+                str(exc),
+            )
+            return False
+
+        self._slim_labeling_ui(wrapper)
+        self._labeling_wrapper = wrapper
+        self.menuBar().clear()
+        self.menuBar().hide()
+        self.statusBar().hide()
+        return True
+
+    def _slim_labeling_ui(self, wrapper) -> None:
+        view = getattr(wrapper, "view", None)
+        if view is None:
+            return
+        for name in ("auto_labeling_widget", "label_instruction"):
+            w = getattr(view, name, None)
+            if w is not None:
+                w.hide()
+        for dock_name in ("flag_dock", "description_dock"):
+            dock = getattr(view, dock_name, None)
+            if dock is not None:
+                dock.hide()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.isMaximized():
+            self.showMaximized()
+
+    def closeEvent(self, event):
+        if self._labeling_wrapper is not None:
+            self._labeling_wrapper.closeEvent(event)
+            if not event.isAccepted():
+                return
+        super().closeEvent(event)
+
+    def _load_prototype(self):
+        """Load HTML from disk with cache-bust so prototype edits show up immediately."""
+        url = QUrl.fromLocalFile(str(self._prototype_path))
+        url.setQuery(f"v={int(QtCore.QDateTime.currentMSecsSinceEpoch())}")
+        self.view.load(url)
+
+    def reload_prototype(self):
+        self._load_prototype()
+
+    def toggle_maximize(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def handle_studio_command(self, cmd: str, url: QUrl | None = None):
+        if cmd == "minimize":
+            self.showMinimized()
+        elif cmd in ("maximize", "restore"):
+            self.toggle_maximize()
+        elif cmd == "close":
+            self.close()
+        elif cmd == "annotate":
+            self.show_annotate()
+        elif cmd in ("dataset", "train", "deploy"):
+            self.show_section(cmd)
+        elif cmd == "page":
+            section = ""
+            if url is not None:
+                section = (url.path() or "").lstrip("/").lower()
+            if section in ("dataset", "train", "deploy", "annotate"):
+                self.show_section(section)
+        elif cmd == "import-images":
+            mode = "replace"
+            if url is not None:
+                mode = QtCore.QUrlQuery(url).queryItemValue("mode") or "replace"
+            self.import_images(mode)
+        elif cmd == "import-folder":
+            self.import_folder()
+        elif cmd == "pick-train-dataset":
+            self.pick_train_dataset()
+        elif cmd == "start-train":
+            self.start_train()
+        elif cmd == "save-labels":
+            self.save_labels()
+        elif cmd == "ai-models":
+            self.push_ai_models()
+        elif cmd == "ai-run":
+            self.start_ai_infer()
+        elif cmd == "gpu-status":
+            self.push_gpu_status()
+        elif cmd in ("open-path", "open-train-dir"):
+            self.open_train_artifact_dir()
+        elif cmd == "reload":
+            self.reload_prototype()
+
+    def _call_js_switch_page(self, page_id: str):
+        self.view.page().runJavaScript(
+            f"if (typeof switchPage==='function') switchPage({json.dumps(page_id)}, true);"
+        )
+
+    def _labeling_view(self):
+        if self._labeling_wrapper is None:
+            return None
+        return getattr(self._labeling_wrapper, "view", None)
+
+    def _begin_import_progress(self, total: int, mode: str = "replace"):
+        self._import_progress_total = max(0, int(total))
+        self._import_progress_last_ms = 0
+        self._call_js(
+            "onImportProgress",
+            {
+                "status": "start",
+                "current": 0,
+                "total": self._import_progress_total,
+                "mode": mode,
+                "labeled": 0,
+            },
+        )
+        QtWidgets.QApplication.processEvents(
+            QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+        )
+
+    def _emit_import_progress(self, *, force: bool = False, **info):
+        """Throttle JS progress updates; avoid processEvents thrash/flicker."""
+        now = QtCore.QDateTime.currentMSecsSinceEpoch()
+        status = info.get("status") or "progress"
+        last = getattr(self, "_import_progress_last_ms", 0)
+        if (
+            not force
+            and status == "progress"
+            and last
+            and now - last < 160
+        ):
+            return
+        self._import_progress_last_ms = now
+        self._call_js("onImportProgress", info)
+        # Only pump the event loop on start/done/error — not every tick.
+        if force and status in ("start", "done", "error"):
+            QtWidgets.QApplication.processEvents(
+                QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+            )
+
+    def _files_payload(
+        self,
+        paths: list[str],
+        mode: str = "replace",
+        *,
+        emit_start: bool = True,
+    ) -> tuple[list[dict], list[str]]:
+        """Build import payload; attach sidecar JSON boxes when present."""
+        total = len(paths)
+        out: list[dict] = []
+        label_names: list[str] = []
+        seen: set[str] = set()
+        labeled = 0
+
+        if emit_start:
+            self._begin_import_progress(total, mode)
+        elif total > 0:
+            # Update total after folder scan without resetting the panel.
+            self._emit_import_progress(
+                force=True,
+                status="progress",
+                current=0,
+                total=total,
+                name="读取标注…",
+                phase="image",
+                labeled=0,
+            )
+
+        if total <= 0:
+            return out, label_names
+
+        try:
+            for i, p in enumerate(paths):
+                path = str(Path(p).resolve())
+                name = Path(path).name
+                boxes, names = load_sidecar_for_image(
+                    path, box_id_base=(i + 1) * 1000
+                )
+                phase = "json" if boxes else "image"
+                if boxes:
+                    labeled += 1
+                for label_name in names:
+                    if label_name not in seen:
+                        seen.add(label_name)
+                        label_names.append(label_name)
+                out.append(
+                    {
+                        "path": path,
+                        "name": name,
+                        "url": QUrl.fromLocalFile(path).toString(),
+                        "boxes": boxes,
+                        "hasLabel": bool(boxes),
+                    }
+                )
+                done = i + 1
+                self._emit_import_progress(
+                    force=(done == total or done == 1),
+                    status="progress",
+                    current=done,
+                    total=total,
+                    name=name if not boxes else Path(path).with_suffix(".json").name,
+                    phase=phase,
+                    labeled=labeled,
+                )
+            self._emit_import_progress(
+                force=True,
+                status="done",
+                current=total,
+                total=total,
+                labeled=labeled,
+            )
+        except Exception as exc:
+            self._emit_import_progress(
+                force=True,
+                status="error",
+                current=len(out),
+                total=total,
+                labeled=labeled,
+                message=str(exc),
+            )
+            raise
+        return out, label_names
+
+    def _push_imported_to_ui(
+        self, mode: str, paths: list[str], *, emit_start: bool = True
+    ):
+        try:
+            files, labels = self._files_payload(
+                paths, mode=mode, emit_start=emit_start
+            )
+        except Exception as exc:
+            self._emit_import_progress(
+                force=True,
+                status="error",
+                current=0,
+                total=len(paths),
+                message=str(exc),
+            )
+            self.view.page().runJavaScript(
+                "if (typeof hideImportProgress==='function') hideImportProgress();"
+            )
+            QtWidgets.QMessageBox.warning(
+                self, "导入失败", f"导入素材时出错：\n{exc}"
+            )
+            return
+        payload = {"mode": mode, "files": files, "labels": labels}
+        # JS 内一次性切到标注页并渲染；勿再 show_annotate，否则会二次 switchPage 闪烁
+        self._call_js("onStudioImagesImported", payload)
+        self.menuBar().clear()
+        self.menuBar().hide()
+        self.statusBar().hide()
+
+    def import_images(self, mode: str = "replace"):
+        """系统对话框选图 → 写入标注后端 + 同步到产品 HTML 界面。"""
+        if not self._ensure_labeling():
+            return
+        view = self._labeling_view()
+        if view is None:
+            return
+        if hasattr(view, "may_continue") and not view.may_continue():
+            return
+
+        start = Path.home() / "Desktop"
+        if not start.is_dir():
+            start = Path.home()
+        filters = (
+            "图像文件 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp *.gif);;"
+            "所有文件 (*.*)"
+        )
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self,
+            "选择图片",
+            str(start),
+            filters,
+        )
+        if not paths:
+            return
+
+        self._begin_import_progress(len(paths), mode)
+        self._emit_import_progress(
+            force=True,
+            status="progress",
+            current=0,
+            total=len(paths),
+            name="写入标注后端…",
+            phase="image",
+            labeled=0,
+        )
+
+        if mode != "append":
+            view.file_list_widget.clear()
+            view.fn_to_index.clear()
+            view.filename = None
+
+        view.import_dropped_image_files(paths)
+        self._push_imported_to_ui(mode, paths, emit_start=False)
+
+    def import_folder(self):
+        """系统对话框选目录 → 写入标注后端 + 同步到产品 HTML 界面。"""
+        if not self._ensure_labeling():
+            return
+        view = self._labeling_view()
+        if view is None:
+            return
+        if hasattr(view, "may_continue") and not view.may_continue():
+            return
+
+        start = view.last_open_dir if getattr(view, "last_open_dir", None) else ""
+        if not start or not Path(start).is_dir():
+            desktop = Path.home() / "Desktop"
+            start = str(desktop if desktop.is_dir() else Path.home())
+
+        folder = QtWidgets.QFileDialog.getExistingDirectory(
+            self,
+            "选择图片文件夹",
+            start,
+            QtWidgets.QFileDialog.Option.ShowDirsOnly
+            | QtWidgets.QFileDialog.Option.DontResolveSymlinks,
+        )
+        if not folder:
+            return
+
+        self._begin_import_progress(1, "replace")
+        self._emit_import_progress(
+            force=True,
+            status="progress",
+            current=0,
+            total=1,
+            name="扫描文件夹…",
+            phase="image",
+            labeled=0,
+        )
+        view.import_image_folder(folder)
+        paths = list(getattr(view, "image_list", []) or [])
+        self._push_imported_to_ui("replace", paths, emit_start=False)
+
+    def _on_prototype_loaded(self, ok: bool):
+        if ok:
+            self.push_gpu_status()
+
+    def push_gpu_status(self):
+        info = probe_gpu_env()
+        self._call_js("onGpuEnv", info.to_js_dict())
+
+    def open_train_artifact_dir(self):
+        path = self._last_artifact_dir
+        if not path:
+            path = self._latest_train_run_dir()
+        if not path:
+            QtWidgets.QMessageBox.information(
+                self, "尚无产物", "请先完成一次训练后再打开产物目录。"
+            )
+            return
+        target = Path(path)
+        if not target.exists():
+            QtWidgets.QMessageBox.warning(
+                self, "路径不存在", f"找不到：\n{path}"
+            )
+            return
+        folder = str(target.resolve())
+        try:
+            if os.name == "nt":
+                os.startfile(folder)  # noqa: S606
+            else:
+                subprocess.Popen(["xdg-open", folder], close_fds=True)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(
+                self, "无法打开目录", f"{folder}\n\n{exc}"
+            )
+
+    def _latest_train_run_dir(self) -> str | None:
+        root = _TRAIN_RUNS_DIR
+        if not root.is_dir():
+            return None
+        dirs = [p for p in root.iterdir() if p.is_dir()]
+        if not dirs:
+            return None
+        return str(max(dirs, key=lambda p: p.stat().st_mtime))
+
+    def pick_train_dataset(self):
+        start = Path.home() / "Desktop"
+        if not start.is_dir():
+            start = Path.home()
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            "选择训练数据集 (data.yaml)",
+            str(start),
+            "YOLO data.yaml (*.yaml *.yml);;所有文件 (*.*)",
+        )
+        if not path:
+            return
+        try:
+            info = inspect_train_dataset(path)
+        except ValueError as exc:
+            QtWidgets.QMessageBox.warning(self, "数据集无效", str(exc))
+            return
+        payload = json.dumps(info.to_js_dict(), ensure_ascii=False)
+        self.view.page().runJavaScript(
+            f"if (typeof onTrainDatasetPicked==='function') onTrainDatasetPicked({payload});"
+        )
+
+    def save_labels(self):
+        """Pull frames from HTML and write sidecar LabelMe/X-AnyLabeling JSON."""
+        if self._save_worker is not None and self._save_worker.isRunning():
+            self._call_js(
+                "onSaveLabelsResult",
+                {"saved": 0, "failed": 0, "message": "正在保存，请稍候…"},
+            )
+            return
+        self.view.page().runJavaScript(
+            "typeof getSavePayload==='function' ? JSON.stringify(getSavePayload()) : 'null'",
+            self._on_save_payload_json,
+        )
+
+    def _on_save_payload_json(self, raw: str | None):
+        if not raw or raw == "null":
+            self._call_js(
+                "onSaveLabelsResult",
+                {"saved": 0, "failed": 0, "message": "没有可保存的标注数据"},
+            )
+            return
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            self._call_js(
+                "onSaveLabelsResult",
+                {"saved": 0, "failed": 1, "message": "保存数据解析失败"},
+            )
+            return
+        frames = (payload or {}).get("frames") or []
+        if not frames:
+            self._call_js(
+                "onSaveLabelsResult",
+                {"saved": 0, "failed": 0, "message": "请先导入图像后再保存"},
+            )
+            return
+        worker = SaveLabelsWorker(frames, parent=self)
+        worker.finished_ok.connect(self._on_save_labels_ok)
+        worker.failed.connect(self._on_save_labels_failed)
+        worker.finished.connect(self._on_save_thread_finished)
+        self._save_worker = worker
+        worker.start()
+
+    def _on_save_labels_ok(self, result: dict):
+        self._call_js("onSaveLabelsResult", result or {})
+
+    def _on_save_labels_failed(self, message: str):
+        self._call_js(
+            "onSaveLabelsResult",
+            {"saved": 0, "failed": 1, "message": f"保存失败：{message}"},
+        )
+
+    def _on_save_thread_finished(self):
+        self._save_worker = None
+
+    def push_ai_models(self):
+        """Push AnyLabeling one-shot detection models into the HTML select."""
+        payload = run_list_models_safe()
+        self._call_js("onAIModelsListed", payload)
+
+    def start_ai_infer(self):
+        if self._ai_worker is not None and self._ai_worker.isRunning():
+            self._call_js(
+                "onAIInferResult",
+                {"ok": False, "message": "正在推理，请稍候…"},
+            )
+            return
+        self.view.page().runJavaScript(
+            "typeof getAIInferPayload==='function' ? JSON.stringify(getAIInferPayload()) : 'null'",
+            self._on_ai_infer_payload_json,
+        )
+
+    def _on_ai_infer_payload_json(self, raw: str | None):
+        if not raw or raw == "null":
+            self._call_js(
+                "onAIInferResult",
+                {"ok": False, "message": "没有可推理的数据"},
+            )
+            return
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            self._call_js(
+                "onAIInferResult",
+                {"ok": False, "message": "推理参数解析失败"},
+            )
+            return
+        config_file = str((payload or {}).get("config_file") or "").strip()
+        paths = [
+            str(p)
+            for p in ((payload or {}).get("paths") or [])
+            if p
+        ]
+        if not config_file:
+            self._call_js(
+                "onAIInferResult",
+                {"ok": False, "message": "请先选择 AI 模型"},
+            )
+            return
+        if not paths:
+            self._call_js(
+                "onAIInferResult",
+                {"ok": False, "message": "请先用壳导入本地图像后再预标"},
+            )
+            return
+        conf = (payload or {}).get("conf")
+        try:
+            conf = float(conf) if conf is not None else 0.5
+        except (TypeError, ValueError):
+            conf = 0.5
+        replace = bool((payload or {}).get("replace", True))
+        worker = AutoLabelWorker(
+            config_file=config_file,
+            paths=paths,
+            conf=conf,
+            replace=replace,
+            parent=self,
+        )
+        worker.status.connect(self._on_ai_status)
+        worker.progress.connect(self._on_ai_progress)
+        worker.finished_ok.connect(self._on_ai_ok)
+        worker.failed.connect(self._on_ai_failed)
+        worker.finished.connect(self._on_ai_thread_finished)
+        self._ai_worker = worker
+        self._call_js(
+            "onAIInferProgress",
+            {
+                "status": "start",
+                "message": "开始 AI 预标…",
+                "current": 0,
+                "total": len(paths),
+            },
+        )
+        worker.start()
+
+    def _on_ai_status(self, message: str):
+        self._call_js(
+            "onAIInferProgress",
+            {"status": "status", "message": message or ""},
+        )
+
+    def _on_ai_progress(self, info: dict):
+        self._call_js("onAIInferProgress", info or {})
+
+    def _on_ai_ok(self, result: dict):
+        payload = dict(result or {})
+        payload["ok"] = True
+        self._call_js("onAIInferResult", payload)
+
+    def _on_ai_failed(self, message: str):
+        self._call_js(
+            "onAIInferResult",
+            {"ok": False, "message": f"AI 预标失败：{message}"},
+        )
+
+    def _on_ai_thread_finished(self):
+        self._ai_worker = None
+
+    def start_train(self):
+        if self._train_worker is not None and self._train_worker.isRunning():
+            self._call_js("onTrainFailed", {"message": "已有训练任务在进行中"})
+            return
+        self.view.page().runJavaScript(
+            "typeof getTrainRequest==='function' ? JSON.stringify(getTrainRequest()) : 'null'",
+            self._on_train_request_json,
+        )
+
+    def _on_train_request_json(self, raw: str | None):
+        if not raw or raw == "null":
+            self._call_js(
+                "onTrainFailed", {"message": "请先选择训练数据集（data.yaml）"}
+            )
+            return
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            self._call_js("onTrainFailed", {"message": "训练参数解析失败"})
+            return
+        if not payload or not payload.get("data_yaml"):
+            self._call_js(
+                "onTrainFailed", {"message": "请先选择训练数据集（data.yaml）"}
+            )
+            return
+        env = probe_gpu_env()
+        if not env.cuda_available:
+            self._call_js(
+                "onTrainFailed",
+                {"message": f"{env.title}。{env.detail}"},
+            )
+            self.push_gpu_status()
+            return
+        try:
+            inspect_train_dataset(payload["data_yaml"])
+            request = parse_train_request(payload, _TRAIN_RUNS_DIR)
+        except ValueError as exc:
+            self._call_js("onTrainFailed", {"message": str(exc)})
+            return
+
+        worker = TrainWorker(request, parent=self)
+        worker.progress.connect(self._on_train_progress)
+        worker.finished_ok.connect(self._on_train_finished)
+        worker.failed.connect(self._on_train_failed)
+        worker.finished.connect(self._on_train_thread_finished)
+        self._train_worker = worker
+        self._call_js(
+            "onTrainProgress",
+            {
+                "status": "starting",
+                "epoch": 0,
+                "total": request.epochs,
+                "run_name": request.run_name,
+                "display_name": request.display_name,
+                "device": "",
+                "elapsed_sec": 0,
+            },
+        )
+        worker.start()
+
+    def _on_train_progress(self, info: dict):
+        self._call_js("onTrainProgress", info)
+
+    def _on_train_finished(self, info: dict):
+        save_dir = (info or {}).get("save_dir")
+        if save_dir:
+            self._last_artifact_dir = str(save_dir)
+        self._call_js("onTrainFinished", info)
+
+    def _on_train_failed(self, message: str):
+        self._call_js("onTrainFailed", {"message": message})
+
+    def _on_train_thread_finished(self):
+        self._train_worker = None
+
+    def _call_js(self, fn: str, payload: dict):
+        body = json.dumps(payload, ensure_ascii=False)
+        self.view.page().runJavaScript(
+            f"if (typeof {fn}==='function') {fn}({body});"
+        )
+
+    def _context_menu(self, pos):
+        menu = QtWidgets.QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #111827; color: #e2e8f0; border: 1px solid #334155; }"
+            "QMenu::item:selected { background: #2563eb; }"
+        )
+        menu.addAction(
+            "还原窗口" if self.isMaximized() else "最大化",
+            self.toggle_maximize,
+        )
+        menu.addAction("最小化", self.showMinimized)
+        menu.addAction("刷新 (F5)", self.reload_prototype)
+        menu.addSeparator()
+        menu.addAction("关闭 (Ctrl+W)", self.close)
+        menu.exec(self.view.mapToGlobal(pos))

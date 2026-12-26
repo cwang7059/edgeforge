@@ -1,0 +1,20 @@
+# 端侧智能平台 EdgeAI Studio
+
+界面全部来自 `docs/studio_code.html`（外观不变）。  
+`anylabeling` 仅作隐藏后端：导入图片/文件夹时写入真实标注模块，再同步回产品界面展示。
+
+## 运行
+
+```bat
+启动端侧智能平台.bat
+```
+
+或：
+
+```bat
+.venv\Scripts\activate
+uv pip install -e .
+python -m edgeai_studio
+```
+
+可选：`".[train]"`（训练）、`".[cpu]"` / `".[gpu]"`（AI 预标，按需）。

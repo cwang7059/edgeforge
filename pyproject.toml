@@ -1,0 +1,78 @@
+[build-system]
+requires = ["setuptools>=77.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "edgeai-studio"
+version = "0.1.0"
+description = "端侧智能平台 EdgeAI Studio — 标注 / 训练 / 部署"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "reycon" }]
+dependencies = [
+    "natsort>=8.1.0",
+    "numpy>=1.24.0",
+    "pillow>=7.1.2",
+    "pillow-heif>=0.18.0",
+    "opencv-contrib-python-headless>=4.7.0.72",
+    "PyQt6>=6.6.0",
+    "PyQt6-WebEngine>=6.6.0",
+    "qimage2ndarray>=1.10.0",
+    "PyYAML",
+    "importlib_metadata",
+    "json_repair",
+    "jsonlines",
+    "markdown",
+    "openai",
+    "socksio>=1.0.0",
+    "psutil",
+    "pyclipper",
+    "six",
+    "shapely",
+    "termcolor",
+    "tokenizers",
+    "requests",
+    "cryptography>=41",
+    "darkdetect>=0.8.0",
+    "matplotlib",
+    "tqdm>=4.64.0",
+    "scipy>=1.4.1",
+    "lapx>=0.5.5",
+]
+
+[project.optional-dependencies]
+train = [
+    "ultralytics>=8.0.0",
+]
+cpu = [
+    "onnx>=1.15.0",
+    "onnxruntime>=1.15.0",
+]
+gpu = [
+    "onnx>=1.15.0",
+    "onnxruntime-gpu>=1.18.1,<1.27.0; platform_system != 'Darwin'",
+]
+
+[project.scripts]
+edgeai-studio = "edgeai_studio.app:main"
+
+[tool.setuptools.packages.find]
+include = ["edgeai_studio*", "anylabeling*"]
+
+[tool.setuptools.package-data]
+anylabeling = [
+    "configs/**/*",
+    "resources/**/*",
+    "**/*.yaml",
+    "**/*.yml",
+    "**/*.svg",
+    "**/*.png",
+    "**/*.qm",
+    "**/*.ts",
+    "**/*.ico",
+    "**/*.icns",
+    "**/*.qrc",
+    "**/*.ui",
+]

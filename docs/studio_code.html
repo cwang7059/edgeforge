@@ -1,0 +1,2545 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>端侧智能平台 EdgeAI Studio</title>
+  <script src="assets/studio/tailwind.js"></script>
+  <style>
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    input[type="range"] { accent-color: #3b82f6; }
+    .canvas-grid {
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    body.light-theme { background-color: #f1f5f9 !important; color: #0f172a !important; }
+    body.light-theme .theme-panel { background-color: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+    body.light-theme .theme-subpanel { background-color: #f8fafc !important; border-color: #cbd5e1 !important; color: #1e293b !important; }
+    body.light-theme .theme-canvas-bg { background-color: #e2e8f0 !important; }
+    body.light-theme .theme-text-muted { color: #475569 !important; }
+    body.light-theme .theme-text-main { color: #0f172a !important; }
+    /* 浅色主题：按键徽章保持可读（勿继承正文深色字） */
+    body.light-theme kbd.shortcut-key {
+      background-color: #e2e8f0 !important;
+      color: #0f172a !important;
+      border: 1px solid #cbd5e1;
+    }
+    body.light-theme #shortcutModal .border-slate-800 { border-color: #e2e8f0 !important; }
+    /* Frameless PyQt shell: drag header, keep controls clickable */
+    header.theme-panel { -webkit-app-region: drag; }
+    header.theme-panel button,
+    header.theme-panel a,
+    header.theme-panel input,
+    header.theme-panel select,
+    #winControls, #winControls * { -webkit-app-region: no-drag; }
+    #winControls button {
+      width: 36px; height: 32px; border: none; background: transparent;
+      color: #94a3b8; border-radius: 6px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: background 0.12s, color 0.12s;
+    }
+    #winControls button svg { width: 14px; height: 14px; display: block; }
+    /* X 对角线视觉偏小，略放大以与方框/横线对齐 */
+    #winControls button.win-close svg { width: 15px; height: 15px; }
+    #winControls button:hover { background: #334155; color: #fff; }
+    #winControls button.win-close:hover { background: #e11d48; color: #fff; }
+    header .hdr-icon-btn {
+      width: 32px; height: 32px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    header .hdr-icon-btn svg { width: 15px; height: 15px; display: block; }
+    header .hdr-text-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    header .hdr-text-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+    /* 主题图标：深色显示月牙，浅色显示太阳 */
+    #themeToggleBtn .theme-icon-sun { display: none; }
+    body.light-theme #themeToggleBtn .theme-icon-moon { display: none; }
+    body.light-theme #themeToggleBtn .theme-icon-sun { display: block; }
+    .bbox-handle {
+      position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px;
+      background: #fff; border: 1.5px solid #3b82f6; border-radius: 1px; z-index: 20;
+      box-shadow: 0 0 0 1px rgba(15,23,42,0.35);
+    }
+    .bbox-handle.nw { left: 0; top: 0; cursor: nwse-resize; }
+    .bbox-handle.n  { left: 50%; top: 0; cursor: ns-resize; }
+    .bbox-handle.ne { left: 100%; top: 0; cursor: nesw-resize; }
+    .bbox-handle.e  { left: 100%; top: 50%; cursor: ew-resize; }
+    .bbox-handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
+    .bbox-handle.s  { left: 50%; top: 100%; cursor: ns-resize; }
+    .bbox-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
+    .bbox-handle.w  { left: 0; top: 50%; cursor: ew-resize; }
+    /* 训练页：高级参数展开时只滚左侧，右侧监控不被顶飞 */
+    #page-train .train-field label { font-size: 11px; margin-bottom: 2px; }
+    #page-train .train-field input,
+    #page-train .train-field select { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+    #trainAdvancedPanel > summary {
+      list-style: none; display: flex; align-items: center; gap: 8px;
+    }
+    #trainAdvancedPanel > summary::-webkit-details-marker { display: none; }
+    #trainAdvancedPanel .adv-chevron {
+      width: 18px; height: 18px; flex-shrink: 0;
+      border-radius: 5px; border: 1px solid #334155;
+      background: #111827; color: #94a3b8;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: transform 0.18s ease, color 0.15s, border-color 0.15s, background 0.15s;
+    }
+    #trainAdvancedPanel .adv-chevron svg {
+      width: 12px; height: 12px; display: block;
+    }
+    #trainAdvancedPanel > summary:hover .adv-chevron {
+      color: #60a5fa; border-color: #3b82f6; background: rgba(59, 130, 246, 0.12);
+    }
+    #trainAdvancedPanel[open] .adv-chevron {
+      transform: rotate(90deg); color: #60a5fa; border-color: #3b82f6;
+      background: rgba(59, 130, 246, 0.15);
+    }
+    /* 训练页勾选框：深色描边 + 勾选高亮 */
+    #page-train input[type="checkbox"] {
+      appearance: none; -webkit-appearance: none;
+      width: 15px; height: 15px; margin: 0; flex-shrink: 0;
+      border-radius: 4px; border: 1px solid #475569;
+      background: #0B0F17; cursor: pointer; vertical-align: middle;
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+      background-repeat: no-repeat; background-position: center; background-size: 10px 10px;
+    }
+    #page-train input[type="checkbox"]:hover {
+      border-color: #64748b; background-color: #111827;
+    }
+    #page-train input[type="checkbox"]:checked {
+      border-color: #10b981; background-color: #059669;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E");
+    }
+    #page-train input[type="checkbox"]:focus-visible {
+      outline: none; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
+    }
+    #page-train label:has(input[type="checkbox"]) {
+      gap: 0.5rem; user-select: none;
+    }
+    /* 数字框：去掉系统白底步进器（可键盘/滚轮改值） */
+    #page-train input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+    #page-train input[type="number"]::-webkit-outer-spin-button,
+    #page-train input[type="number"]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  </style>
+</head>
+<body class="bg-[#0B0F17] text-slate-200 h-screen flex flex-col overflow-hidden select-none font-sans text-xs">
+
+  <!-- 隐藏的真实文件/文件夹选择器 -->
+  <input id="realFileInput" type="file" multiple accept="image/*" class="hidden" onchange="handleLocalFiles(this.files, false)" />
+  <input id="realFolderInput" type="file" webkitdirectory directory multiple class="hidden" onchange="handleLocalFiles(this.files, true)" />
+
+  <!-- ================= 1. 顶部全局导航栏 ================= -->
+  <header class="theme-panel h-12 bg-[#111827] border-b border-slate-800 px-4 flex items-center justify-between shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div class="font-semibold text-sm tracking-wide flex items-center gap-1.5">
+          端侧智能平台 <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30 font-normal">PRO</span>
+        </div>
+      </div>
+
+      <div class="h-4 w-px bg-slate-700 hidden sm:block"></div>
+
+      <nav class="theme-subpanel flex items-center bg-[#0B0F17] p-1 rounded-lg border border-slate-800">
+        <button onclick="switchPage('dataset')" id="nav-dataset" class="px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium shadow-sm transition cursor-pointer whitespace-nowrap">1. 数据集管理</button>
+        <button onclick="switchPage('annotate')" id="nav-annotate" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap">2. 智能标注与质检</button>
+        <button onclick="switchPage('train')" id="nav-train" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap">3. 模型训练</button>
+        <button onclick="switchPage('deploy')" id="nav-deploy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition flex items-center gap-1 cursor-pointer whitespace-nowrap">
+          4. 端侧部署 <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <button type="button" id="themeToggleBtn" onclick="toggleTheme()" class="hdr-icon-btn theme-subpanel rounded-md bg-slate-800 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 transition" title="切换主题">
+        <svg class="theme-icon-moon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 14.5A8.5 8.5 0 1110.5 3 7 7 0 0021 14.5z"/></svg>
+        <svg class="theme-icon-sun" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.05 5.05l1.56 1.56M17.39 17.39l1.56 1.56M5.05 18.95l1.56-1.56M17.39 6.61l1.56-1.56"/></svg>
+      </button>
+      <button type="button" onclick="openShortcutModal()" class="hdr-icon-btn theme-subpanel rounded-md bg-slate-800 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 transition" title="快捷键 (?)">
+        <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 015.8 1c0 2-3 2.5-3 4.5"/><circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button type="button" onclick="openImportModal()" class="hdr-text-btn px-3 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-400 font-medium transition">
+        <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        导入素材
+      </button>
+      <button type="button" onclick="openExportModal()" class="hdr-text-btn px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-md shadow-blue-600/20 transition">
+        <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
+        保存并导出
+      </button>
+      <div id="winControls" class="flex items-center ml-1 pl-2 border-l border-slate-700">
+        <button type="button" title="进入标注页" onclick="switchPage('annotate')">
+          <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4 11.5-11.5z"/></svg>
+        </button>
+        <button type="button" title="最小化" onclick="location.href='studio://minimize'">
+          <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" viewBox="0 0 24 24"><path d="M6 12h12"/></svg>
+        </button>
+        <button type="button" title="最大化" onclick="location.href='studio://maximize'">
+          <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>
+        </button>
+        <button type="button" class="win-close" title="关闭" onclick="location.href='studio://close'">
+          <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" viewBox="0 0 24 24"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= 页面 1：数据集管理 ================= -->
+  <section id="page-dataset" class="flex flex-1 flex-col overflow-y-auto p-6 space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-lg font-semibold">数据集管理</h1>
+        <p class="text-slate-400 mt-0.5">支持本地图片/文件夹导入与批量 AI 预标注</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openImportModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          导入本地文件 / 文件夹
+        </button>
+        <button onclick="runBatchAIPrelabel()" class="px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-400 transition">⚡ 批量 AI 预标注</button>
+        <button onclick="switchPage('annotate')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition">进入标注工作台 →</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">总图像样本</div><div id="dsTotalCount" class="text-2xl font-bold mt-1 font-mono">0 张</div></div>
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">质检验收进度</div><div id="dsVerifiedStat" class="text-2xl font-bold text-emerald-400 mt-1 font-mono">0 / 0</div></div>
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">标注框总数</div><div id="dsTotalBoxes" class="text-2xl font-bold text-indigo-400 mt-1 font-mono">0</div></div>
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">训练/验证划分</div><div class="text-2xl font-bold text-blue-400 mt-1 font-mono">—</div></div>
+    </div>
+
+    <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4 flex-1">
+      <div class="flex items-center justify-between mb-4"><span class="font-medium text-sm">样本图库网格预览</span><span class="text-slate-400">点击「去标注」直接定位至该帧</span></div>
+      <div id="datasetGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3"></div>
+    </div>
+  </section>
+
+  <!-- ================= 页面 2：智能标注与质检 ================= -->
+  <section id="page-annotate" class="hidden flex-1 flex-col overflow-hidden">
+    <!-- 二级作业条 -->
+    <div class="theme-subpanel h-11 bg-[#151C2C] border-b border-slate-800 px-4 flex items-center justify-between shrink-0 relative z-20">
+      <div class="flex items-center gap-2.5">
+        <div class="theme-panel flex items-center bg-[#0B0F17] rounded-md border border-slate-800 p-0.5">
+          <button onclick="prevImage()" class="p-1 hover:bg-slate-700/40 rounded" title="上一张 (A)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 19l-7-7 7-7"/></svg></button>
+          <button onclick="togglePlaySequence()" id="playSeqBtn" class="px-2 py-0.5 hover:bg-slate-700/40 rounded text-blue-400 font-medium" title="连续浏览样本 (Space)">▶ 播放</button>
+          <span id="pageIndicator" class="px-2 font-mono">0 / 0</span>
+          <button onclick="nextImage()" class="p-1 hover:bg-slate-700/40 rounded" title="下一张 (D)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
+
+        <button onclick="copyPrevFrameBoxes()" class="theme-panel px-2.5 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 transition" title="复制上一张的框 (C)">
+          📋 复制上一张框 (C)
+        </button>
+
+        <div class="hidden xl:flex items-center gap-2 ml-1 pl-3 border-l border-slate-700">
+          <span class="text-slate-400">置信度≥</span>
+          <input id="confSlider" type="range" min="0" max="1" step="0.05" value="0.50" class="w-16 h-1.5 cursor-pointer" oninput="updateConf(this.value)">
+          <span id="confVal" class="font-mono text-blue-400 w-7">0.50</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 relative">
+        <button onclick="toggleAllBoxes()" id="hideBoxesBtn" class="theme-panel px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">👁 隐框 (H)</button>
+        <button onclick="toggleEnhancePanel()" class="theme-panel px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">☀ 增强</button>
+        <button onclick="toggleDockSide()" id="dockToggleBtn" class="theme-panel hidden md:flex px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">帧列：左侧 ⇄</button>
+        <button onclick="toggleFilmstrip()" id="collapseThumbBtn" class="theme-panel px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">收起</button>
+
+        <div id="enhancePanel" class="theme-panel hidden absolute top-10 left-0 w-72 bg-[#1E293B] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
+          <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+            <span class="font-medium">画布视觉增强</span>
+            <button onclick="resetEnhance()" class="text-[11px] text-blue-400 hover:underline">重置</button>
+          </div>
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2"><span class="w-14">亮度</span><input id="brightSlider" type="range" min="0.5" max="2.5" step="0.05" value="1.0" class="flex-1 h-1.5" oninput="applyFilters()"><span id="brightVal" class="font-mono w-9 text-right">1.00</span></div>
+            <div class="flex items-center justify-between gap-2"><span class="w-14">对比度</span><input id="contrastSlider" type="range" min="0.5" max="2.5" step="0.05" value="1.0" class="flex-1 h-1.5" oninput="applyFilters()"><span id="contrastVal" class="font-mono w-9 text-right">1.00</span></div>
+            <div class="flex items-center justify-between gap-2"><span class="w-14">框透明</span><input id="opacitySlider" type="range" min="0" max="1" step="0.1" value="0.22" class="flex-1 h-1.5" oninput="applyFilters()"><span id="opacityVal" class="font-mono w-9 text-right">22%</span></div>
+            <label class="flex items-center justify-between pt-1 cursor-pointer"><span>夜视高对比增强 (CLAHE)</span><input id="claheToggle" type="checkbox" onchange="applyFilters()"></label>
+            <label class="flex items-center justify-between cursor-pointer"><span>热成像伪彩映射</span><input id="thermalToggle" type="checkbox" onchange="applyFilters()"></label>
+            <label class="flex items-center justify-between cursor-pointer"><span>显示辅助网格</span><input id="gridToggle" type="checkbox" onchange="toggleGrid()"></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="theme-panel flex items-center bg-[#0B0F17] p-0.5 rounded-lg border border-slate-800">
+        <button id="status-pending" onclick="setStatus('pending')" class="px-2 py-1 rounded-md bg-slate-700 text-white font-medium">未验收</button>
+        <button id="status-pass" onclick="setStatus('pass')" class="px-2 py-1 rounded-md text-slate-400 hover:text-emerald-400">✓ 合格 (1)</button>
+        <button id="status-reject" onclick="setStatus('reject')" class="px-2 py-1 rounded-md text-slate-400 hover:text-rose-400">✕ 不合格 (2)</button>
+      </div>
+    </div>
+
+    <div class="flex-1 flex overflow-hidden">
+      <!-- 左侧工具栏 -->
+      <aside class="theme-panel order-1 w-12 bg-[#111827] border-r border-slate-800 flex flex-col items-center py-3 gap-2 shrink-0">
+        <button onclick="openImportModal()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-emerald-400 flex items-center justify-center" title="导入图片/文件夹">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+        </button>
+        <div class="w-6 h-px bg-slate-700 my-0.5"></div>
+        <button onclick="setTool('select')" id="tool-select" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-slate-400 flex items-center justify-center" title="选择/移动 (V)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg></button>
+        <button onclick="setTool('draw')" id="tool-draw" class="w-8 h-8 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/40 flex items-center justify-center" title="画矩形框 (R)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></svg></button>
+        <button onclick="setTool('polygon')" id="tool-polygon" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-slate-400 flex items-center justify-center" title="多边形分割 (P)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3l8 5v8l-8 5-8-5V8l8-5z"/></svg></button>
+        <button onclick="setTool('polyline')" id="tool-polyline" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-slate-400 flex items-center justify-center" title="折线段 (L)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 18l5-8 4 4 7-10"/><circle cx="4" cy="18" r="1.5" fill="currentColor"/><circle cx="9" cy="10" r="1.5" fill="currentColor"/><circle cx="13" cy="14" r="1.5" fill="currentColor"/><circle cx="20" cy="4" r="1.5" fill="currentColor"/></svg></button>
+        <button onclick="openAIModal()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-purple-400 flex items-center justify-center" title="AI 预标注 (M)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 4V2m0 14v-2M8 9h2m10 0h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9m.2-5.8L11 5"/></svg></button>
+        <button onclick="copyPrevFrameBoxes()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-indigo-400 flex items-center justify-center" title="复制上一帧框 (C)">📋</button>
+        <div class="w-6 h-px bg-slate-700 my-0.5"></div>
+        <div class="flex flex-col gap-1 items-center" title="当前标签颜色">
+          <input id="activeColorPicker" type="color" value="#6366f1" onchange="setActiveLabelColor(this.value)" class="w-7 h-7 rounded cursor-pointer border border-slate-600 bg-transparent p-0" />
+          <div id="colorPalette" class="flex flex-col gap-1"></div>
+        </div>
+        <div class="w-6 h-px bg-slate-700 my-0.5"></div>
+        <button onclick="undoAction()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-slate-400 flex items-center justify-center" title="撤销 (Ctrl+Z)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 10h10a5 5 0 015 5v2M3 10l6-6m-6 6l6 6"/></svg></button>
+        <button onclick="deleteSelectedBox()" class="w-8 h-8 rounded-lg hover:bg-rose-500/20 text-rose-400 flex items-center justify-center" title="删框 (Del)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
+      </aside>
+
+      <!-- 中央画布 -->
+      <main id="canvasViewport" class="theme-canvas-bg order-3 flex-1 bg-[#090D14] relative flex items-center justify-center overflow-hidden">
+        <div class="absolute top-3 left-1/2 -translate-x-1/2 bg-black/60 backdrop-blur px-3 py-1 rounded-full text-[11px] text-slate-300 border border-slate-700/60 pointer-events-none z-10">
+          模式：<span id="toolHintText" class="text-blue-400 font-medium">画矩形框 (R)</span> · 标签：<span id="activeLabelHint" class="text-slate-500 font-mono">未设置</span> · <span id="polyHint" class="text-slate-400 hidden">单击加点，双击/Enter 完成，Esc 取消</span>
+        </div>
+
+        <div id="canvasStage" class="transition-transform duration-100 origin-center" style="transform: scale(1);">
+          <div id="imageCanvas" class="relative w-[min(72vw,560px)] h-[min(72vw,560px)] max-w-[560px] max-h-[560px] bg-transparent rounded-xl overflow-hidden cursor-crosshair flex items-center justify-center">
+            <div id="canvasEmptyState" class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700/80 bg-[#0B0F17]/80 pointer-events-none">
+              <div class="text-slate-300 text-sm font-medium">暂无图像</div>
+              <div class="text-slate-500 text-[11px] text-center px-6 leading-relaxed">请点击右上角「＋ 导入素材」选择图片或文件夹<br/>导入后才会显示画布与样本</div>
+            </div>
+            <img id="realCanvasImg" class="hidden w-full h-full object-contain pointer-events-none bg-[#0B0F17]" alt="导入帧" />
+            <div id="gridOverlay" class="hidden absolute inset-0 canvas-grid pointer-events-none"></div>
+            <div id="boxesLayer" class="absolute inset-0"></div>
+            <svg id="shapesLayer" class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+            <svg id="polyDraft" class="hidden absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+            <div id="drawingPreview" class="hidden absolute border-2 border-dashed border-blue-400 bg-blue-500/20 pointer-events-none"></div>
+          </div>
+        </div>
+
+        <div class="theme-panel absolute bottom-4 left-1/2 -translate-x-1/2 bg-[#111827]/90 backdrop-blur border border-slate-700/80 rounded-full px-3 py-1 flex items-center gap-3 shadow-xl z-10">
+          <button onclick="changeZoom(-0.15)" class="hover:text-blue-400 px-1 font-bold">－</button>
+          <span id="zoomLabel" class="font-mono text-[11px] w-10 text-center">100%</span>
+          <button onclick="changeZoom(0.15)" class="hover:text-blue-400 px-1 font-bold">＋</button>
+          <div class="h-3 w-px bg-slate-700"></div>
+          <button onclick="resetZoom()" class="hover:text-blue-400 text-[11px]">适应画布</button>
+        </div>
+      </main>
+
+      <!-- 全高纵向缩略图栏 -->
+      <section id="filmstripPanel" class="theme-subpanel order-2 w-36 bg-[#0F1623] border-x border-slate-800 flex flex-col shrink-0">
+        <div class="p-2 border-b border-slate-800 space-y-2">
+          <div class="flex items-center justify-between text-[11px]"><span class="font-medium">帧序列</span><span id="progressText" class="text-emerald-400 font-mono">0/0</span></div>
+          <div class="w-full h-1 bg-slate-700 rounded-full overflow-hidden"><div id="progressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div></div>
+          <div class="grid grid-cols-4 gap-0.5 bg-black/20 p-0.5 rounded border border-slate-700/60 text-[10px]">
+            <button onclick="setFilter('all')" id="flt-all" class="py-1 rounded bg-slate-700 text-white">全</button>
+            <button onclick="setFilter('pending')" id="flt-pending" class="py-1 rounded text-slate-400">待</button>
+            <button onclick="setFilter('pass')" id="flt-pass" class="py-1 rounded text-slate-400">✓</button>
+            <button onclick="setFilter('reject')" id="flt-reject" class="py-1 rounded text-slate-400">✕</button>
+          </div>
+        </div>
+        <div id="thumbList" class="flex-1 overflow-y-auto p-2 space-y-2 scroll-smooth"></div>
+      </section>
+
+      <!-- 右侧属性工作台 -->
+      <aside class="theme-panel order-5 w-72 bg-[#111827] flex flex-col shrink-0">
+        <div class="theme-subpanel flex border-b border-slate-800 bg-[#0F1623]">
+          <button onclick="switchRightTab('objects')" id="tab-objects" class="flex-1 py-2.5 text-center font-medium text-blue-400 border-b-2 border-blue-500">对象 (<span id="objCountBadge">0</span>)</button>
+          <button onclick="switchRightTab('labels')" id="tab-labels" class="flex-1 py-2.5 text-center font-medium text-slate-400">标签库 (<span id="lblCountBadge">0</span>)</button>
+          <button onclick="switchRightTab('vlm')" id="tab-vlm" class="flex-1 py-2.5 text-center font-medium text-slate-400">图文描述</button>
+        </div>
+        <div id="panel-objects" class="flex-1 p-3 overflow-y-auto space-y-3">
+          <div id="objectsList" class="space-y-2"></div>
+          <div class="pt-3 border-t border-slate-800 space-y-2">
+            <div class="text-[11px] text-slate-400">本帧质检备注</div>
+            <textarea id="frameNoteInput" oninput="saveFrameNote(this.value)" class="theme-subpanel w-full h-24 bg-[#0B0F17] border border-slate-800 rounded-lg p-2 resize-none focus:outline-none focus:border-blue-500" placeholder="填写该帧质检备注..."></textarea>
+          </div>
+        </div>
+        <div id="panel-labels" class="hidden flex-1 p-3 overflow-y-auto space-y-3">
+          <div class="text-[11px] text-slate-400">点击设为默认类别；色块可改分割颜色；眼睛控制显隐</div>
+          <div id="labelsList" class="space-y-2"></div>
+          <div class="pt-2 border-t border-slate-800 flex gap-1.5 items-center">
+            <input id="newLabelColor" type="color" value="#06b6d4" class="w-8 h-8 rounded cursor-pointer border border-slate-600 bg-transparent p-0 shrink-0" title="新标签颜色">
+            <input id="newLabelInput" type="text" placeholder="新标签名" class="theme-subpanel flex-1 bg-[#0B0F17] border border-slate-700 rounded-md px-2 py-1 focus:outline-none focus:border-blue-500">
+            <button onclick="addNewLabel()" class="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white shrink-0">＋ 添加</button>
+          </div>
+        </div>
+        <div id="panel-vlm" class="hidden flex-1 p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between"><span class="text-slate-400 text-[11px]">多模态场景描述 (VLM)</span><button onclick="generateVLMText()" class="text-blue-400 text-[11px] hover:underline">⚡ AI 自动生成</button></div>
+          <textarea id="frameVlmInput" oninput="saveFrameVlm(this.value)" class="theme-subpanel flex-1 w-full bg-[#0B0F17] border border-slate-800 rounded-lg p-2.5 resize-none focus:outline-none focus:border-blue-500" placeholder="输入语义描述..."></textarea>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= 页面 3：模型训练 ================= -->
+  <section id="page-train" class="hidden flex-1 flex flex-col overflow-hidden min-h-0 p-4">
+    <div class="max-w-6xl mx-auto w-full flex flex-col flex-1 min-h-0 gap-3">
+      <div class="flex items-center justify-between gap-4 shrink-0">
+        <div class="min-w-0">
+          <h1 class="text-lg font-semibold theme-text-main">端侧轻量化模型训练</h1>
+          <p class="text-slate-400 theme-text-muted mt-0.5 truncate">基于已验收数据集构建端侧检测模型，支持导出量化加速格式</p>
+        </div>
+        <button id="trainBtn" onclick="startTraining()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-lg shadow-blue-600/20 transition flex items-center gap-2 shrink-0">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5L8 5.5z"/></svg>
+          启动训练任务
+        </button>
+      </div>
+
+      <!-- 训练硬件：紧凑一行主信息，详情可折 -->
+      <div id="trainGpuBanner" class="theme-panel border rounded-xl px-3 py-2 text-sm border-slate-700 bg-[#111827] shrink-0">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div class="font-medium text-[13px]" id="trainGpuTitle">正在检测训练显卡与驱动…</div>
+          <div id="trainGpuMeta" class="text-[11px] font-mono text-slate-500 theme-text-muted truncate"></div>
+          <button type="button" onclick="refreshGpuEnv()" class="text-[11px] text-blue-400 hover:text-blue-300 shrink-0 ml-auto">重新检测</button>
+        </div>
+        <div id="trainGpuDetail" class="text-[11px] text-slate-400 theme-text-muted leading-relaxed mt-0.5">打开本页后由桌面壳探测 NVIDIA / CUDA / 驱动。</div>
+        <div id="trainSlowReason" class="hidden text-[12px] text-amber-300/90 leading-relaxed pt-1 border-t border-slate-800 mt-1"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0">
+        <!-- 左：配置面板（内部滚动，展开高级不撑飞整页） -->
+        <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl flex flex-col min-h-0 overflow-hidden">
+          <div class="font-medium text-sm border-b border-slate-800 px-4 py-2.5 shrink-0">训练配置参数</div>
+          <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
+
+            <div class="space-y-1">
+              <label class="text-slate-400 theme-text-muted">训练数据集</label>
+              <div class="flex gap-2">
+                <div id="trainDatasetPath" class="theme-subpanel flex-1 min-w-0 truncate bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 text-slate-500 font-mono" title="">未选择 · 请指定 data.yaml</div>
+                <button type="button" onclick="pickTrainDataset()" class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">浏览…</button>
+              </div>
+              <div id="trainDatasetMeta" class="text-[11px] text-slate-500 theme-text-muted">选择 YOLO 导出后的 data.yaml（含 images / labels）</div>
+              <label class="flex items-center text-[11px] text-emerald-400/90 cursor-pointer leading-snug">
+                <input id="trainPassOnly" type="checkbox" checked>
+                <span>仅使用<span class="text-amber-300 font-medium">质检合格</span>的样本参与训练</span>
+              </label>
+            </div>
+
+            <div class="train-field space-y-1">
+              <label class="text-slate-400 theme-text-muted block">初始模型 / 权重</label>
+              <select id="trainPretrained" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 text-slate-200">
+                <option value="yolov8n.pt" selected>本地预训练 yolov8n.pt（推荐，断网可用）</option>
+                <option value="yolov10n.pt">yolov10n.pt（无本地文件时可能尝试下载）</option>
+                <option value="weights/yolov10n.pt">weights/yolov10n.pt（约定路径）</option>
+                <option value="yolov10n.yaml">从模型结构开始（随机初始化）</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="train-field">
+                <label class="text-slate-400 theme-text-muted block">epochs</label>
+                <input id="trainEpochs" type="number" min="1" max="1000" value="2" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-200 font-mono">
+              </div>
+              <div class="train-field">
+                <label class="text-slate-400 theme-text-muted block">batch</label>
+                <input id="trainBatch" type="number" min="1" max="256" value="16" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-200 font-mono">
+              </div>
+              <div class="train-field">
+                <label class="text-slate-400 theme-text-muted block">imgsz</label>
+                <select id="trainImgsz" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-200 font-mono">
+                  <option value="128">128</option>
+                  <option value="320">320</option>
+                  <option value="640" selected>640</option>
+                  <option value="1024">1024</option>
+                </select>
+              </div>
+              <div class="train-field">
+                <label class="text-slate-400 theme-text-muted block">device</label>
+                <input id="trainDevice" type="text" value="0" readonly title="当前固定单卡 0" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-400 font-mono cursor-not-allowed">
+              </div>
+            </div>
+
+            <details id="trainAdvancedPanel" class="rounded-lg border border-slate-800 bg-[#0B0F17]/overflow-hidden">
+              <summary class="cursor-pointer text-slate-300 text-[12px] select-none px-3 py-2 hover:bg-slate-800/50">
+                <span class="adv-chevron" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+                </span>
+                <span>高级参数 · 优化器 / 损失 / 增强</span>
+              </summary>
+              <div class="space-y-2.5 px-3 pb-3 pt-1 border-t border-slate-800">
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">seed</label>
+                    <input id="trainSeed" type="number" min="0" max="2147483647" value="42" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block" title="Windows 界面内训练建议 0">workers</label>
+                    <input id="trainWorkers" type="number" min="0" max="32" value="0" title="Windows 界面内训练建议 0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                </div>
+
+                <div class="text-[10px] uppercase tracking-wide text-slate-500 pt-1">优化器 / 学习率</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">optimizer</label>
+                    <select id="trainOptimizer" onchange="syncTrainOptimizerUI()" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200">
+                      <option value="auto" selected>auto</option>
+                      <option value="SGD">SGD</option>
+                      <option value="AdamW">AdamW</option>
+                    </select>
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">lr0</label>
+                    <input id="trainLr0" type="number" min="0" max="1" step="0.0001" value="0.001" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">lrf</label>
+                    <input id="trainLrf" type="number" min="0" max="1" step="0.001" value="0.01" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">momentum</label>
+                    <input id="trainMomentum" type="number" min="0" max="0.999" step="0.001" value="0.937" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">weight_decay</label>
+                    <input id="trainWeightDecay" type="number" min="0" max="1" step="0.0001" value="0.0005" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">warmup_epochs</label>
+                    <input id="trainWarmupEpochs" type="number" min="0" max="1000" step="0.1" value="3.0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-300">
+                  <label class="flex items-center cursor-pointer"><input id="trainCosLr" type="checkbox"> cos_lr</label>
+                  <label class="flex items-center cursor-pointer"><input id="trainAmp" type="checkbox" checked> amp</label>
+                  <label class="flex items-center cursor-pointer"><input id="trainDeterministic" type="checkbox" checked> deterministic</label>
+                </div>
+
+                <div class="text-[10px] uppercase tracking-wide text-slate-500 pt-1">损失权重</div>
+                <div class="grid grid-cols-3 gap-2">
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">box</label>
+                    <input id="trainBox" type="number" min="0.001" step="0.1" value="7.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">cls</label>
+                    <input id="trainCls" type="number" min="0.001" step="0.1" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                  <div class="train-field">
+                    <label class="text-slate-400 theme-text-muted block">dfl</label>
+                    <input id="trainDfl" type="number" min="0.001" step="0.1" value="1.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                  </div>
+                </div>
+
+                <div class="text-[10px] uppercase tracking-wide text-slate-500 pt-1">数据增强</div>
+                <div class="grid grid-cols-3 gap-2">
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">hsv_h</label><input id="trainHsvH" type="number" min="0" max="1" step="0.001" value="0.015" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">hsv_s</label><input id="trainHsvS" type="number" min="0" max="1" step="0.01" value="0.7" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">hsv_v</label><input id="trainHsvV" type="number" min="0" max="1" step="0.01" value="0.4" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">degrees</label><input id="trainDegrees" type="number" min="0" max="180" step="0.1" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">translate</label><input id="trainTranslate" type="number" min="0" max="1" step="0.01" value="0.1" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">scale</label><input id="trainScale" type="number" min="0" max="1" step="0.01" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">flipud</label><input id="trainFlipud" type="number" min="0" max="1" step="0.01" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">fliplr</label><input id="trainFliplr" type="number" min="0" max="1" step="0.01" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">mosaic</label><input id="trainMosaic" type="number" min="0" max="1" step="0.01" value="1" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">mixup</label><input id="trainMixup" type="number" min="0" max="1" step="0.01" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                  <div class="train-field col-span-2">
+                    <label class="text-slate-400 theme-text-muted block">close_mosaic</label>
+                    <input id="trainCloseMosaic" type="number" min="0" max="1000" value="10" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono">
+                  </div>
+                </div>
+                <p class="text-[10px] text-slate-500">auto 优化器时不提交 lr0 / momentum；其余字段按默认值提交。</p>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- 右：监控 + 产物（独立高度，始终在视口内） -->
+        <div class="lg:col-span-2 flex flex-col gap-3 min-h-0 overflow-y-auto">
+          <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-3 flex-1 min-h-0 flex flex-col">
+            <div class="flex items-center justify-between shrink-0">
+              <div class="flex items-center gap-2">
+                <span id="trainStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+                <span id="trainStatusText" class="font-medium">等待开始训练</span>
+              </div>
+              <span id="trainEpochText" class="font-mono text-blue-400">Epoch — / —</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden shrink-0">
+              <div id="trainProgressBar" class="h-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 shrink-0">
+              <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3">
+                <div class="text-slate-400 theme-text-muted">mAP@0.5</div>
+                <div id="metricMap" class="text-xl font-bold text-emerald-400 font-mono mt-1">—</div>
+              </div>
+              <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3">
+                <div class="text-slate-400 theme-text-muted">Box Loss</div>
+                <div id="metricLoss" class="text-xl font-bold text-blue-400 font-mono mt-1">—</div>
+              </div>
+              <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3">
+                <div class="text-slate-400 theme-text-muted">召回率</div>
+                <div id="metricRecall" class="text-xl font-bold text-indigo-400 font-mono mt-1">—</div>
+              </div>
+            </div>
+
+            <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3 flex-1 min-h-[8rem] flex flex-col">
+              <div class="flex justify-between text-[11px] text-slate-400 theme-text-muted mb-2 shrink-0">
+                <span>训练收敛曲线 (绿: mAP@0.5 · 蓝: Loss)</span>
+                <span id="trainHwInfo" class="font-mono">设备 · 耗时 —</span>
+              </div>
+              <svg class="w-full flex-1 min-h-[7rem]" viewBox="0 0 500 120" preserveAspectRatio="none">
+                <line x1="0" y1="30" x2="500" y2="30" stroke="#1e293b" stroke-dasharray="4"/>
+                <line x1="0" y1="60" x2="500" y2="60" stroke="#1e293b" stroke-dasharray="4"/>
+                <line x1="0" y1="90" x2="500" y2="90" stroke="#1e293b" stroke-dasharray="4"/>
+                <path id="trainMapCurve" d="" fill="none" stroke="#34d399" stroke-width="2.5"/>
+                <path id="trainLossCurve" d="" fill="none" stroke="#3b82f6" stroke-width="2.5"/>
+              </svg>
+            </div>
+          </div>
+
+          <div id="trainArtifactCard" class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 opacity-50 shrink-0">
+            <div class="min-w-0">
+              <div id="trainArtifactTitle" class="font-medium">训练产物</div>
+              <div id="trainArtifactMeta" class="text-slate-400 theme-text-muted mt-0.5 font-mono truncate">完成后将写入 userdata/train_runs/</div>
+            </div>
+            <div class="flex gap-2 shrink-0">
+              <button id="trainOpenDirBtn" type="button" onclick="openTrainArtifactDir()" class="theme-subpanel px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 transition">打开产物目录</button>
+              <button onclick="syncDeployArtifactUI(); switchPage('deploy')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition">前往端侧下发 →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 页面 4：端侧部署 ================= -->
+  <section id="page-deploy" class="hidden flex-1 overflow-y-auto p-6">
+    <div class="max-w-6xl mx-auto space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-lg font-semibold theme-text-main">端侧设备管理与模型 OTA 下发</h1>
+          <p class="text-slate-400 theme-text-muted mt-0.5">将训练并量化后的模型一键下发至现场智能网关与边缘计算节点</p>
+        </div>
+        <button id="deployBtn" onclick="deployToEdge()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium shadow-lg shadow-emerald-600/20 transition shrink-0">
+          🚀 一键下发选中设备
+        </button>
+      </div>
+
+      <!-- 与训练页产物衔接（真 SSH / RKNN 转换仍后置） -->
+      <div id="deployArtifactBanner" class="theme-panel border border-slate-700 bg-[#111827] rounded-xl px-4 py-3 text-sm space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div id="deployArtifactTitle" class="font-medium text-slate-300">待下发模型：尚未绑定训练产物</div>
+          <button type="button" onclick="switchPage('train')" class="text-[11px] text-blue-400 hover:text-blue-300 shrink-0">去训练页 →</button>
+        </div>
+        <div id="deployArtifactDetail" class="text-[12px] text-slate-500 theme-text-muted font-mono leading-relaxed">完成训练后，此处自动带入 best.pt / ONNX 路径。</div>
+      </div>
+
+      <div id="deployProgressCard" class="theme-panel hidden bg-[#111827] border border-blue-500/40 rounded-xl p-4 space-y-2">
+        <div class="flex justify-between gap-3">
+          <span id="deployStepText" class="text-blue-400 font-medium">正在校验模型并建立传输通道...</span>
+          <span id="deployPercent" class="font-mono text-white shrink-0">0%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="deployBar" class="h-full bg-blue-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div id="devicesGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4">
+        <div class="font-medium mb-2">端侧推理与告警回传日志</div>
+        <div id="edgeLogs" class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3 font-mono text-[11px] text-slate-400 space-y-1 h-40 overflow-y-auto">
+          <div><span class="text-slate-500">[14:08:12]</span> <span class="text-emerald-400">[camGW-RK3588-01]</span> 检测到目标 <span class="text-indigo-400">uav</span> (conf=0.91) · 耗时 18ms</div>
+          <div><span class="text-slate-500">[14:09:05]</span> <span class="text-emerald-400">[camGW-OrinNX-02]</span> 触发难例回流采样，已自动上传至数据集 20261217_camGW_Dec_vi</div>
+          <div><span class="text-slate-500">[14:10:00]</span> <span class="text-blue-400">[系统]</span> 端侧心跳检测正常，2 台边缘网关在线待命</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 弹窗：导入图片 / 文件夹 ================= -->
+  <div id="importModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="theme-panel w-full max-w-xl bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <span class="font-semibold text-sm">导入素材</span>
+        <button onclick="closeModal('importModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button onclick="studioImportImages()" class="theme-subpanel p-3.5 rounded-xl bg-[#0B0F17] border border-slate-700 hover:border-blue-500 flex flex-col items-center gap-1.5 transition">
+            <div class="text-2xl">🖼️</div><div class="font-medium">选择图片</div><div class="text-[10px] text-slate-400">JPG / PNG</div>
+          </button>
+          <button onclick="studioImportFolder()" class="theme-subpanel p-3.5 rounded-xl bg-[#0B0F17] border border-slate-700 hover:border-emerald-500 flex flex-col items-center gap-1.5 transition">
+            <div class="text-2xl">📁</div><div class="font-medium">本地文件夹</div><div class="text-[10px] text-slate-400">整目录导入</div>
+          </button>
+        </div>
+
+        <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+          <span>导入队列模式</span>
+          <select id="importMode" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-200">
+            <option value="replace">替换当前队列（新建/切换任务）</option>
+            <option value="append">追加到当前队列末尾</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导出弹窗 -->
+  <div id="exportModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between"><span class="font-semibold text-sm">保存并导出数据集</span><button onclick="closeModal('exportModal')" class="text-slate-400">✕</button></div>
+      <div class="p-5 space-y-4">
+        <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-xl p-3 text-[11px] text-slate-400 leading-relaxed">
+          默认只写<strong class="text-slate-300 font-medium">有标注框</strong>的图（同名 <span class="font-mono text-slate-300">.json</span>）。不会把整库未标注图都写成空 JSON。
+        </div>
+        <div><label class="text-slate-400 block mb-1.5">导出格式（浏览器临时下载）</label><select id="exportFormat" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2"><option value="coco">COCO JSON (.json)</option><option value="yolo">YOLO TXT (.txt)</option><option value="vlm">VLM 图文 (.jsonl)</option></select></div>
+        <div><label class="text-slate-400 block mb-1.5">样本范围</label><select id="exportScope" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2"><option value="labeled" selected>仅有标注的样本</option><option value="current">仅当前样本</option><option value="pass">仅「合格」样本</option><option value="all">全部样本（含空标注）</option></select></div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-800 flex justify-end gap-2">
+        <button onclick="closeModal('exportModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300">取消</button>
+        <button onclick="studioSaveLabels()" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 font-medium">保存标注到 JSON</button>
+        <button onclick="executeRealExport()" class="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-medium">导出并下载</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 预标注弹窗（AnyLabeling 真实推理） -->
+  <div id="aiModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl p-5 space-y-3">
+      <div class="flex justify-between font-semibold text-sm"><span>⚡ AI 智能预标注</span><button onclick="closeModal('aiModal')">✕</button></div>
+      <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-xl p-3 text-[11px] text-slate-400 leading-relaxed">
+        使用 AnyLabeling 检测模型做真实推理。首次选择模型可能下载权重；置信度沿用顶部滑条。
+      </div>
+      <div>
+        <label class="text-slate-400 block mb-1.5">模型</label>
+        <select id="aiModelSelect" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2">
+          <option value="">加载模型列表中…</option>
+        </select>
+      </div>
+      <label class="flex items-center justify-between text-[11px] text-slate-400 cursor-pointer">
+        <span>覆盖本帧已有标注框</span>
+        <input id="aiReplaceToggle" type="checkbox" checked>
+      </label>
+      <div id="aiProgressWrap" class="hidden space-y-1.5">
+        <div class="flex items-center justify-between text-[11px]">
+          <span id="aiProgressLabel" class="text-slate-400">准备中…</span>
+          <span id="aiProgressPct" class="font-mono text-purple-300">0%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="aiProgressBar" class="h-full bg-purple-500 transition-all duration-200" style="width:0%"></div>
+        </div>
+      </div>
+      <div id="aiInferStatus" class="text-[11px] text-slate-500 min-h-[1.25rem]"></div>
+      <div class="flex gap-2">
+        <button id="aiRunBtn" onclick="runAIOnCurrentFrame()" class="flex-1 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium">对当前帧预标</button>
+        <button onclick="runBatchAIPrelabel()" class="px-3 py-2 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-300 font-medium">批量空样本</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 添加设备 / 实时流 / 快捷键弹窗 -->
+  <div id="addDeviceModal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+    <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl p-5 space-y-3">
+      <div class="flex justify-between font-semibold text-sm"><span>接入端侧网关</span><button onclick="closeModal('addDeviceModal')">✕</button></div>
+      <input id="newDevName" type="text" value="camGW-Ascend310-04" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
+      <button onclick="confirmAddDevice()" class="w-full py-2 rounded-lg bg-blue-600 text-white font-medium">添加设备</button>
+    </div>
+  </div>
+
+  <div id="liveStreamModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+    <div class="theme-panel w-full max-w-xl bg-[#111827] border border-slate-700 rounded-2xl p-4 space-y-3">
+      <div class="flex justify-between font-semibold text-sm"><span>🔴 端侧实时流 · <span id="liveDevTitle" class="font-mono text-blue-400"></span></span><button onclick="closeModal('liveStreamModal')">✕</button></div>
+      <div class="relative aspect-video bg-[#18191b] rounded-xl overflow-hidden border border-slate-800">
+        <svg class="w-full h-full" viewBox="0 0 400 225"><rect width="400" height="225" fill="#1e2022"/><rect x="210" y="110" width="90" height="45" fill="rgba(99,102,241,0.2)" stroke="#818cf8" stroke-width="2"/><text x="212" y="104" fill="#818cf8" font-size="10" font-family="monospace">uav · 0.92 (18ms)</text></svg>
+      </div>
+    </div>
+  </div>
+
+  <div id="shortcutModal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+    <div class="theme-panel w-full max-w-sm bg-[#111827] border border-slate-700 rounded-2xl p-5 space-y-2.5 text-xs">
+      <div class="flex items-center justify-between theme-text-main font-semibold text-sm border-b border-slate-800 pb-2.5">
+        <span>快捷键速查</span>
+        <button type="button" onclick="closeModal('shortcutModal')" class="text-slate-400 hover:text-slate-200 transition p-0.5" title="关闭" aria-label="关闭">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" viewBox="0 0 24 24"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>
+        </button>
+      </div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">画矩形框 / 移动框</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">R / V</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">选中后拖边/角缩放矩形</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">鼠标</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">拖顶点 / 双击边插点</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">鼠标</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">删选中顶点（否则删框）</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Del</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">多边形 / 折线段</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">P / L</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">完成 / 取消折点绘制</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Enter / Esc</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">复制上一张框</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">C</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">AI 预标注</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">M</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">播放/暂停样本浏览</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Space</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">隐藏/显示框</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">H</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">删框 / 撤销</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Del / Ctrl+Z</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">保存标注 JSON</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+S</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">上/下一张</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">A / D</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">合格 / 不合格</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">1 / 2</kbd></div>
+    </div>
+  </div>
+
+  <footer class="theme-subpanel h-6 bg-[#0F1623] border-t border-slate-800 px-4 flex items-center justify-between text-[11px] text-slate-400 shrink-0">
+    <div class="flex items-center gap-4"><span class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>RKNN-Edge-Det v2.1</span><span id="currentFilePath" class="truncate max-w-md text-slate-500">未导入样本</span></div>
+    <div class="hidden sm:flex items-center gap-3"><span>R:画框</span><span>P:多边形</span><span>L:折线</span><span>M:AI预标</span><span>C:复制上帧</span><span>Space:播放</span><span>A/D:切帧</span></div>
+  </footer>
+
+  <div id="toast" class="hidden fixed bottom-10 left-1/2 -translate-x-1/2 bg-slate-800 border border-blue-500/40 text-white px-4 py-2 rounded-lg shadow-2xl z-50 text-xs"></div>
+
+  <!-- 导入加载进度（阻塞交互，风格对齐训练进度） -->
+  <div id="importProgressModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+    <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="p-5 space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="importProgressDot" class="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0"></span>
+            <span id="importProgressTitle" class="font-medium text-sm truncate">正在导入素材</span>
+          </div>
+          <span id="importProgressCount" class="font-mono text-blue-400 shrink-0">0 / 0</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="importProgressBar" class="h-full bg-gradient-to-r from-blue-500 to-emerald-400" style="width: 0%"></div>
+          </div>
+          <span id="importProgressPct" class="font-mono text-blue-400 w-10 text-right shrink-0">0%</span>
+        </div>
+        <div id="importProgressDetail" class="text-slate-400 text-[11px] truncate">准备中…</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const palette = ['#6366f1', '#f43f5e', '#10b981', '#f59e0b', '#06b6d4', '#a855f7'];
+    // 无默认假标签 / 假样本：导入后自行添加
+    let labels = [];
+    let activeLabel = '';
+    let frames = [];
+
+    let devices = [
+      {
+        name: 'camGW-RK3588-01', model: 'uav-det-v2.0.rknn', prevModel: 'uav-det-v1.8.rknn',
+        latency: '18.4 ms / 帧 (54 FPS)', loadLabel: 'NPU 负载 / 温度', loadValue: '62% · 46°C',
+        online: true, selected: true, ip: '192.168.10.101'
+      },
+      {
+        name: 'camGW-OrinNX-02', model: 'uav-det-v2.0.engine', prevModel: 'uav-det-v1.8.engine',
+        latency: '11.2 ms / 帧 (89 FPS)', loadLabel: 'GPU 负载 / 温度', loadValue: '41% · 49°C',
+        online: true, selected: true, ip: '192.168.10.102'
+      },
+      {
+        name: 'camGW-IPC-03', model: 'uav-det-v1.8.rknn', prevModel: 'uav-det-v1.5.rknn',
+        latency: '', loadLabel: '', loadValue: '', lastHeartbeat: '2 小时前',
+        online: false, selected: false, ip: '192.168.10.108'
+      }
+    ];
+    let _deployTimer = null;
+
+    let currentIndex = 0, selectedBoxId = null, currentTool = 'draw', hideAllBoxes = false, zoomLevel = 1;
+    let currentFilter = 'all', dockSide = 'left', historyStack = [], playTimer = null;
+
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function openImportModal() { document.getElementById('importModal').classList.remove('hidden'); }
+    let _studioBridgeFrame = null;
+    function studioBridge(url) {
+      // 复用隐藏 iframe，避免 location.href / 反复增删节点导致闪烁
+      if (!_studioBridgeFrame) {
+        _studioBridgeFrame = document.createElement('iframe');
+        _studioBridgeFrame.setAttribute('aria-hidden', 'true');
+        _studioBridgeFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px';
+        document.body.appendChild(_studioBridgeFrame);
+      }
+      _studioBridgeFrame.src = url;
+    }
+    function studioImportImages() {
+      const mode = document.getElementById('importMode')?.value || 'replace';
+      closeModal('importModal');
+      studioBridge('studio://import-images?mode=' + encodeURIComponent(mode));
+    }
+    function studioImportFolder() {
+      closeModal('importModal');
+      studioBridge('studio://import-folder');
+    }
+    function openExportModal() { document.getElementById('exportModal').classList.remove('hidden'); }
+    function openAIModal() {
+      document.getElementById('aiModal').classList.remove('hidden');
+      const st = document.getElementById('aiInferStatus');
+      if (st) st.textContent = '正在拉取 AnyLabeling 模型列表…';
+      studioBridge('studio://ai-models');
+    }
+    function openAddDeviceModal() { document.getElementById('addDeviceModal').classList.remove('hidden'); }
+    function openShortcutModal() { document.getElementById('shortcutModal').classList.remove('hidden'); }
+    function toggleTheme() {
+      document.body.classList.toggle('light-theme');
+      const light = document.body.classList.contains('light-theme');
+      const btn = document.getElementById('themeToggleBtn');
+      if (btn) btn.title = light ? '切换为深色主题' : '切换为浅色主题';
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    let _importProgressShown = false;
+
+    function showImportProgress(info) {
+      const total = Number((info && info.total) || 0);
+      const modal = document.getElementById('importProgressModal');
+      const dot = document.getElementById('importProgressDot');
+      document.getElementById('importProgressTitle').textContent = '正在导入素材';
+      document.getElementById('importProgressCount').textContent = `0 / ${total}`;
+      document.getElementById('importProgressBar').style.width = '0%';
+      document.getElementById('importProgressPct').textContent = '0%';
+      document.getElementById('importProgressDetail').textContent = '准备中…';
+      if (dot.className.indexOf('bg-blue-500') < 0 || !_importProgressShown) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0';
+      }
+      modal.classList.remove('hidden');
+      _importProgressShown = true;
+    }
+
+    function hideImportProgress() {
+      document.getElementById('importProgressModal').classList.add('hidden');
+      _importProgressShown = false;
+    }
+
+    function onImportProgress(info) {
+      if (!info) return;
+      const status = info.status || 'progress';
+      const total = Math.max(0, Number(info.total) || 0);
+      const current = Math.max(0, Number(info.current) || 0);
+      if (status === 'start') {
+        if (total <= 0) { hideImportProgress(); return; }
+        // 已在显示时只更新总数，避免整面板重置造成闪烁
+        if (_importProgressShown) {
+          document.getElementById('importProgressCount').textContent = `0 / ${total}`;
+          document.getElementById('importProgressTitle').textContent = '正在导入素材';
+          return;
+        }
+        showImportProgress({ total, mode: info.mode });
+        return;
+      }
+      if (status === 'done' || status === 'error') {
+        const dot = document.getElementById('importProgressDot');
+        if (status === 'done') {
+          document.getElementById('importProgressTitle').textContent = '导入完成';
+          document.getElementById('importProgressBar').style.width = '100%';
+          document.getElementById('importProgressPct').textContent = '100%';
+          document.getElementById('importProgressCount').textContent = `${total} / ${total}`;
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
+        } else {
+          document.getElementById('importProgressTitle').textContent = '导入失败';
+          document.getElementById('importProgressDetail').textContent = info.message || '导入过程出错';
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
+        }
+        return;
+      }
+      const modal = document.getElementById('importProgressModal');
+      if (modal.classList.contains('hidden') && total > 0) showImportProgress({ total });
+      const pct = total ? Math.min(100, Math.round((current / total) * 100)) : 0;
+      const countEl = document.getElementById('importProgressCount');
+      const barEl = document.getElementById('importProgressBar');
+      const pctEl = document.getElementById('importProgressPct');
+      const nextCount = `${current} / ${total}`;
+      if (countEl.textContent !== nextCount) countEl.textContent = nextCount;
+      if (barEl.style.width !== `${pct}%`) barEl.style.width = `${pct}%`;
+      if (pctEl.textContent !== `${pct}%`) pctEl.textContent = `${pct}%`;
+      const name = info.name || '';
+      const phase = info.phase || 'image';
+      const labeled = Number(info.labeled) || 0;
+      let detail = phase === 'json' ? `读取标注 · ${name}` : `加载图像 · ${name}`;
+      if (labeled > 0) detail += ` · 已标注 ${labeled}`;
+      const detailEl = document.getElementById('importProgressDetail');
+      if (detailEl.textContent !== detail) detailEl.textContent = detail || '处理中…';
+    }
+
+    // 始终使用本页 HTML 界面；标注能力由壳在后台对接
+    function switchPage(pageId, fromShell, opts) {
+      const skipRender = !!(opts && opts.skipRender);
+      if (playTimer) togglePlaySequence();
+      ['dataset', 'annotate', 'train', 'deploy'].forEach(p => {
+        const el = document.getElementById(`page-${p}`);
+        const on = p === pageId;
+        el.classList.toggle('hidden', !on);
+        el.classList.toggle('flex', on);
+        const nav = document.getElementById(`nav-${p}`);
+        if (!nav) return;
+        nav.className = p === pageId
+          ? 'px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium shadow-sm transition cursor-pointer whitespace-nowrap'
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap flex items-center gap-1';
+      });
+      if (skipRender) return;
+      if (pageId === 'dataset') renderDatasetGrid();
+      if (pageId === 'annotate') { renderThumbs(); renderAll(); }
+      if (pageId === 'train') refreshGpuEnv();
+      if (pageId === 'deploy') { syncDeployArtifactUI(); renderDevices(); }
+    }
+
+    // 壳导入图片/文件夹后回写到本页队列并进入标注页（附带同名 JSON 标注）
+    function mergeImportedLabels(names, silent) {
+      const list = Array.isArray(names) ? names : [];
+      list.forEach(name => {
+        const n = String(name || '').trim();
+        if (!n || labels.some(l => l.name === n)) return;
+        labels.push({ name: n, color: palette[labels.length % palette.length], visible: true });
+      });
+      if (!activeLabel && labels.length) activeLabel = labels[0].name;
+      if (!silent) renderLabelsList();
+    }
+
+    function onStudioImagesImported(payload) {
+      const mode = (payload && payload.mode) || 'replace';
+      const files = (payload && payload.files) || [];
+      const base = mode === 'append' ? frames.length : 0;
+      if (mode !== 'append') labels = [];
+      const labelNames = [...(payload && payload.labels || [])];
+      const added = files.map((f, i) => {
+        const boxes = Array.isArray(f.boxes) ? f.boxes : [];
+        boxes.forEach(b => { if (b && b.label) labelNames.push(b.label); });
+        return {
+          id: base + i + 1,
+          shortName: String(f.name || '').slice(0, 12) || `img_${base + i + 1}`,
+          fullName: f.name || f.path || `image_${base + i + 1}`,
+          status: boxes.length ? 'pass' : 'pending',
+          imgUrl: f.url || '',
+          path: f.path || '',
+          vlmText: '',
+          note: '',
+          boxes
+        };
+      });
+      mergeImportedLabels(labelNames, true);
+      if (!added.length) {
+        hideImportProgress();
+        showToast('未导入到图像');
+        return;
+      }
+      frames = mode === 'append' ? frames.concat(added) : added;
+      currentIndex = mode === 'append' ? Math.min(currentIndex, frames.length - 1) : 0;
+      if (mode !== 'append') currentIndex = 0;
+      // 先铺好标注页内容，再关进度层，避免「空白闪一下」
+      switchPage('annotate', true, { skipRender: true });
+      selectFrame(currentIndex);
+      const labeled = added.filter(f => f.boxes.length).length;
+      const toastMsg = labeled
+        ? `已导入 ${added.length} 张图像，其中 ${labeled} 张加载了 JSON 标注`
+        : `已导入 ${added.length} 张图像（未找到同名 JSON）`;
+      requestAnimationFrame(() => {
+        hideImportProgress();
+        showToast(toastMsg);
+        // 数据集页不在前台，延后填网格，避免与标注首屏抢一次重排
+        setTimeout(() => { try { renderDatasetGrid(); } catch (_) {} }, 0);
+      });
+    }
+
+    // ================= 序列浏览 & 复制上一张 =================
+    function togglePlaySequence() {
+      const btn = document.getElementById('playSeqBtn');
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+        btn.textContent = '▶ 播放';
+      } else {
+        btn.textContent = '⏸ 暂停';
+        playTimer = setInterval(() => {
+          if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1);
+          else selectFrame(0);
+        }, 280);
+      }
+    }
+
+    function copyPrevFrameBoxes() {
+      if (currentIndex === 0) { showToast('当前已是第 1 张，没有上一张'); return; }
+      const prevBoxes = frames[currentIndex - 1].boxes;
+      if (prevBoxes.length === 0) { showToast('上一张没有标注框可复制'); return; }
+      pushHistory();
+      const cloned = prevBoxes.map((b, idx) => ({ ...b, id: Date.now() + idx, source: '复制上一张' }));
+      frames[currentIndex].boxes.push(...cloned);
+      selectedBoxId = cloned[0].id;
+      renderAll();
+      showToast(`已复制上一张的 ${cloned.length} 个标注框`);
+    }
+
+    // ================= 画框 / 多边形 / 折线与通用标注逻辑 =================
+    const toolHints = { select: '选择/移动 (V)', draw: '画矩形框 (R)', polygon: '多边形分割 (P)', polyline: '折线段 (L)' };
+    const shapeTypeName = { rect: '矩形', polygon: '多边形', polyline: '折线' };
+    function isRect(b) { return !b.type || b.type === 'rect'; }
+
+    /** Percent-space overlay (0–100) so thumb boxes match the main canvas. */
+    function thumbBoxesOverlayHtml(boxes, { stroke = 1.2 } = {}) {
+      const list = Array.isArray(boxes) ? boxes : [];
+      if (!list.length) return '';
+      const shapes = list.map(b => {
+        if (!b || b.visible === false) return '';
+        const c = getAnnColor(b);
+        if (isRect(b)) {
+          return `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${c}" fill-opacity="0.28" stroke="${c}" stroke-width="${stroke}" vector-effect="non-scaling-stroke"/>`;
+        }
+        if (!b.points?.length) return '';
+        const pts = b.points.map(p => `${p.x},${p.y}`).join(' ');
+        return b.type === 'polygon'
+          ? `<polygon points="${pts}" fill="${c}" fill-opacity="0.28" stroke="${c}" stroke-width="${stroke}" vector-effect="non-scaling-stroke"/>`
+          : `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="${stroke}" vector-effect="non-scaling-stroke"/>`;
+      }).join('');
+      if (!shapes) return '';
+      return `<svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${shapes}</svg>`;
+    }
+
+    function thumbMediaHtml(f, { stroke = 1.2 } = {}) {
+      const overlay = thumbBoxesOverlayHtml(f.boxes, { stroke });
+      if (f.imgUrl) {
+        // object-fill + none: percent coords align with main-canvas percentages
+        return `<img src="${f.imgUrl}" class="w-full h-full object-fill" draggable="false"/>${overlay}`;
+      }
+      return `<div class="w-full h-full bg-[#1e2022]"></div>${overlay}`;
+    }
+    function toolBtnClass(active) {
+      return active
+        ? 'w-8 h-8 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/40 flex items-center justify-center'
+        : 'w-8 h-8 rounded-lg hover:bg-slate-700/40 text-slate-400 flex items-center justify-center';
+    }
+
+    function setTool(tool) {
+      if (tool !== currentTool) cancelPolyDraft();
+      currentTool = tool;
+      ['select', 'draw', 'polygon', 'polyline'].forEach(t => {
+        const el = document.getElementById(`tool-${t}`);
+        if (el) el.className = toolBtnClass(tool === t);
+      });
+      document.getElementById('imageCanvas').style.cursor = tool === 'select' ? 'default' : 'crosshair';
+      document.getElementById('toolHintText').textContent = toolHints[tool] || tool;
+      document.getElementById('polyHint').classList.toggle('hidden', tool !== 'polygon' && tool !== 'polyline');
+    }
+
+    function toggleAllBoxes() { hideAllBoxes = !hideAllBoxes; document.getElementById('hideBoxesBtn').textContent = hideAllBoxes ? '👁 显框 (H)' : '👁 隐框 (H)'; renderBoxes(); }
+    function changeZoom(d) { zoomLevel = Math.min(2.2, Math.max(0.5, zoomLevel + d)); document.getElementById('canvasStage').style.transform = `scale(${zoomLevel})`; document.getElementById('zoomLabel').textContent = `${Math.round(zoomLevel * 100)}%`; }
+    function resetZoom() { zoomLevel = 1; changeZoom(0); }
+
+    const imageCanvas = document.getElementById('imageCanvas');
+    const drawingPreview = document.getElementById('drawingPreview');
+    let isDrawing = false, startX = 0, startY = 0, isDraggingBox = false, dragBox = null, dragOffsetX = 0, dragOffsetY = 0;
+    let isResizingBox = false, resizeBox = null, resizeHandle = null, resizeStart = null;
+    let isDraggingVertex = false, vertexBox = null, vertexIndex = -1, selectedVertexIndex = -1;
+    const RESIZE_HANDLES = ['nw','n','ne','e','se','s','sw','w'];
+    const MIN_BOX_SIZE = 1.2;
+    let polyPoints = [], polyCursor = null;
+
+    function getPctCoords(e) {
+      const rect = imageCanvas.getBoundingClientRect();
+      return { x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)), y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)) };
+    }
+
+    function getLabelColor(name) { return labels.find(l => l.name === name)?.color || '#3b82f6'; }
+    function getAnnColor(b) { return b.color || getLabelColor(b.label); }
+    function activeLabelColor() { return getLabelColor(activeLabel); }
+
+    function setActiveLabelColor(color) {
+      const lbl = labels.find(l => l.name === activeLabel);
+      if (lbl) lbl.color = color;
+      const picker = document.getElementById('activeColorPicker');
+      if (picker) picker.value = color;
+      renderAll();
+    }
+
+    function setLabelColor(idx, color) {
+      if (!labels[idx]) return;
+      labels[idx].color = color;
+      if (labels[idx].name === activeLabel) {
+        const picker = document.getElementById('activeColorPicker');
+        if (picker) picker.value = color;
+      }
+      renderAll();
+    }
+
+    function renderColorPalette() {
+      document.getElementById('colorPalette').innerHTML = palette.map(c =>
+        `<button type="button" onclick="setActiveLabelColor('${c}')" class="w-4 h-4 rounded-sm border border-slate-600 hover:scale-110 transition" style="background:${c}" title="${c}"></button>`
+      ).join('');
+    }
+
+    function cancelPolyDraft() {
+      polyPoints = [];
+      polyCursor = null;
+      document.getElementById('polyDraft').classList.add('hidden');
+      document.getElementById('polyDraft').innerHTML = '';
+    }
+
+    function updatePolyDraft() {
+      const draft = document.getElementById('polyDraft');
+      const color = activeLabelColor();
+      if (!polyPoints.length) { draft.classList.add('hidden'); draft.innerHTML = ''; return; }
+      draft.classList.remove('hidden');
+      const live = polyCursor ? [...polyPoints, polyCursor] : polyPoints;
+      const pts = live.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+      const closeHint = currentTool === 'polygon' && polyPoints.length >= 3
+        ? `<circle cx="${polyPoints[0].x}" cy="${polyPoints[0].y}" r="1.2" fill="none" stroke="#fff" stroke-width="0.4" stroke-dasharray="0.6 0.4"/>`
+        : '';
+      draft.innerHTML = `
+        <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="0.6" stroke-dasharray="1.2 0.8" vector-effect="non-scaling-stroke"/>
+        ${currentTool === 'polygon' && live.length >= 3 ? `<polygon points="${pts}" fill="${color}" fill-opacity="0.12" stroke="none"/>` : ''}
+        ${polyPoints.map(p => `<circle cx="${p.x}" cy="${p.y}" r="0.9" fill="${color}" stroke="#fff" stroke-width="0.25"/>`).join('')}
+        ${closeHint}`;
+    }
+
+    function finishPolyDraft() {
+      const minPts = currentTool === 'polygon' ? 3 : 2;
+      if (polyPoints.length < minPts) { showToast(currentTool === 'polygon' ? '多边形至少需要 3 个点' : '折线至少需要 2 个点'); return; }
+      pushHistory();
+      const color = activeLabelColor();
+      const nb = {
+        id: Date.now(),
+        type: currentTool === 'polygon' ? 'polygon' : 'polyline',
+        label: activeLabel,
+        color,
+        conf: null,
+        points: polyPoints.map(p => ({ x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)) })),
+        visible: true,
+        source: '人工绘制'
+      };
+      frames[currentIndex].boxes.push(nb);
+      selectedBoxId = nb.id;
+      cancelPolyDraft();
+      renderAll();
+      showToast(currentTool === 'polygon' ? '已添加多边形分割' : '已添加折线段');
+    }
+
+    function addPolyPoint(p) {
+      if (currentTool === 'polygon' && polyPoints.length >= 3) {
+        const first = polyPoints[0];
+        const dist = Math.hypot(p.x - first.x, p.y - first.y);
+        if (dist < 2.5) { finishPolyDraft(); return; }
+      }
+      polyPoints.push({ x: p.x, y: p.y });
+      updatePolyDraft();
+    }
+
+    imageCanvas.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.bbox-item') || e.target.closest('.shape-hit')) return;
+      if (currentTool !== 'select' && !ensureCanAnnotate()) return;
+      const p = getPctCoords(e);
+      if (currentTool === 'draw') {
+      isDrawing = true; startX = p.x; startY = p.y;
+      drawingPreview.style.left = `${startX}%`; drawingPreview.style.top = `${startY}%`;
+      drawingPreview.style.width = '0%'; drawingPreview.style.height = '0%';
+      drawingPreview.classList.remove('hidden');
+      } else if (currentTool === 'polygon' || currentTool === 'polyline') {
+        if (e.detail > 1) return;
+        addPolyPoint(p);
+      }
+    });
+
+    imageCanvas.addEventListener('dblclick', (e) => {
+      if (currentTool !== 'polygon' && currentTool !== 'polyline') return;
+      e.preventDefault();
+      finishPolyDraft();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (isDrawing) {
+        const p = getPctCoords(e);
+        drawingPreview.style.left = `${Math.min(startX, p.x)}%`; drawingPreview.style.top = `${Math.min(startY, p.y)}%`;
+        drawingPreview.style.width = `${Math.abs(p.x - startX)}%`; drawingPreview.style.height = `${Math.abs(p.y - startY)}%`;
+      } else if (isDraggingVertex && vertexBox?.points?.[vertexIndex]) {
+        const p = getPctCoords(e);
+        vertexBox.points[vertexIndex] = { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)) };
+        if (vertexBox.source === 'JSON' || vertexBox.source === 'AI预标') vertexBox.source = '人工调整';
+        vertexBox.conf = null;
+        syncPolyDom(vertexBox);
+      } else if (isResizingBox && resizeBox && resizeStart) {
+        applyRectResize(getPctCoords(e));
+        syncRectDom(resizeBox);
+      } else if (isDraggingBox && dragBox && isRect(dragBox)) {
+        const p = getPctCoords(e);
+        dragBox.x = Math.max(0, Math.min(100 - dragBox.w, p.x - dragOffsetX));
+        dragBox.y = Math.max(0, Math.min(100 - dragBox.h, p.y - dragOffsetY));
+        syncRectDom(dragBox);
+      } else if ((currentTool === 'polygon' || currentTool === 'polyline') && polyPoints.length) {
+        polyCursor = getPctCoords(e);
+        updatePolyDraft();
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (isDrawing) {
+        isDrawing = false; drawingPreview.classList.add('hidden');
+        const p = getPctCoords(e);
+        const w = Math.abs(p.x - startX), h = Math.abs(p.y - startY);
+        if (w > 2 && h > 2) {
+          pushHistory();
+          const nb = {
+            id: Date.now(), type: 'rect', label: activeLabel, color: activeLabelColor(), conf: null,
+            x: Number(Math.min(startX, p.x).toFixed(1)), y: Number(Math.min(startY, p.y).toFixed(1)),
+            w: Number(w.toFixed(1)), h: Number(h.toFixed(1)), visible: true, source: '人工绘制'
+          };
+          frames[currentIndex].boxes.push(nb);
+          selectedBoxId = nb.id;
+          renderAll();
+        }
+      }
+      if (isDraggingVertex) {
+        selectedVertexIndex = vertexIndex;
+        isDraggingVertex = false; vertexBox = null; vertexIndex = -1;
+        renderAll();
+      }
+      if (isResizingBox) {
+        isResizingBox = false; resizeBox = null; resizeHandle = null; resizeStart = null;
+        renderAll();
+      }
+      if (isDraggingBox) { isDraggingBox = false; dragBox = null; renderThumbs(); }
+    });
+
+    function pushHistory() {
+      if (!frames.length) return;
+      historyStack.push(JSON.stringify(frames[currentIndex].boxes));
+      if (historyStack.length > 20) historyStack.shift();
+    }
+    function undoAction() {
+      if (polyPoints.length) { cancelPolyDraft(); return; }
+      if (isResizingBox || isDraggingBox || isDraggingVertex) {
+        isResizingBox = false; resizeBox = null; resizeHandle = null; resizeStart = null;
+        isDraggingBox = false; dragBox = null;
+        isDraggingVertex = false; vertexBox = null; vertexIndex = -1;
+      }
+      if (!historyStack.length) return;
+      frames[currentIndex].boxes = JSON.parse(historyStack.pop());
+      renderAll();
+    }
+    function deleteSelectedBox() {
+      if (deleteSelectedVertex()) return;
+      const f = frames[currentIndex];
+      if (!f) return;
+      if (!selectedBoxId && f.boxes.length) selectedBoxId = f.boxes[f.boxes.length - 1].id;
+      if (!selectedBoxId) return;
+      pushHistory();
+      f.boxes = f.boxes.filter(b => b.id !== selectedBoxId);
+      selectedBoxId = f.boxes[0]?.id || null;
+      selectedVertexIndex = -1;
+      renderAll();
+    }
+
+    function shapeVisible(b) {
+      const lblObj = labels.find(l => l.name === b.label);
+      const minConf = Number(document.getElementById('confSlider').value);
+      return b.visible && !(lblObj && !lblObj.visible) && !(b.conf !== null && b.conf < minConf);
+    }
+
+    function renderBoxes() {
+      const layer = document.getElementById('boxesLayer');
+      const shapes = document.getElementById('shapesLayer');
+      if (hideAllBoxes || !frames.length) { layer.innerHTML = ''; shapes.innerHTML = ''; return; }
+      const opacity = Number(document.getElementById('opacitySlider').value);
+      const hexOpacity = Math.round(opacity * 255).toString(16).padStart(2, '0');
+
+      layer.innerHTML = frames[currentIndex].boxes.filter(isRect).map(b => {
+        if (!shapeVisible(b)) return '';
+        const color = getAnnColor(b);
+        const selected = b.id === selectedBoxId;
+        const handles = selected
+          ? RESIZE_HANDLES.map(h => `<div class="bbox-handle ${h}" onmousedown="startResizeBox(event, ${b.id}, '${h}')"></div>`).join('')
+          : '';
+        return `
+          <div data-box-id="${b.id}" onmousedown="startDragBox(event, ${b.id})" class="bbox-item absolute cursor-move ${selected ? 'ring-2 ring-white z-10' : ''}"
+               style="left:${b.x}%; top:${b.y}%; width:${b.w}%; height:${b.h}%; border: 2px solid ${color}; background-color: ${color}${hexOpacity};">
+            <div class="absolute -top-5 -left-0.5 px-1.5 py-0.2 rounded-t text-[10px] font-medium text-white flex items-center gap-1 whitespace-nowrap pointer-events-none" style="background:${color}">
+              <span>${b.conf ? `${b.label} · ${b.conf}` : b.label}</span>
+              <span class="text-[8px] bg-black/25 px-1 rounded">${b.source}</span>
+            </div>
+            ${handles}
+          </div>`;
+      }).join('');
+
+      shapes.innerHTML = frames[currentIndex].boxes.filter(b => b.type === 'polygon' || b.type === 'polyline').map(b => {
+        if (!shapeVisible(b) || !b.points?.length) return '';
+        const color = getAnnColor(b);
+        const isSel = b.id === selectedBoxId;
+        const pts = b.points.map(p => `${p.x},${p.y}`).join(' ');
+        const stroke = isSel ? 'stroke-width="0.9" stroke="#fff" stroke-dasharray="1.2 0.6"' : `stroke-width="0.55" stroke="${color}"`;
+        const labelPt = b.points[0];
+        const vertices = b.points.map((p, i) => {
+          if (isSel) {
+            const active = selectedVertexIndex === i;
+            return `<circle class="poly-vertex" data-vi="${i}" cx="${p.x}" cy="${p.y}" r="${active ? 1.7 : 1.45}" fill="${active ? color : '#fff'}" stroke="${active ? '#fff' : color}" stroke-width="0.5" style="cursor:move;pointer-events:auto" onmousedown="startDragVertex(event, ${b.id}, ${i})"/>`;
+          }
+          if (b.type === 'polyline') {
+            return `<circle cx="${p.x}" cy="${p.y}" r="0.7" fill="${color}" stroke="#fff" stroke-width="0.2" pointer-events="none"/>`;
+          }
+          return '';
+        }).join('');
+        const body = b.type === 'polygon'
+          ? `<polygon points="${pts}" fill="${color}" fill-opacity="${opacity}" ${stroke} vector-effect="non-scaling-stroke" style="cursor:pointer" onmousedown="selectShape(${b.id})" ondblclick="insertPolyVertex(event, ${b.id})"/>`
+          : `<polyline points="${pts}" fill="none" stroke="${isSel ? '#fff' : color}" stroke-width="${isSel ? 0.9 : 0.55}" ${isSel ? 'stroke-dasharray="1.2 0.6"' : ''} vector-effect="non-scaling-stroke" style="cursor:pointer;pointer-events:stroke" onmousedown="selectShape(${b.id})" ondblclick="insertPolyVertex(event, ${b.id})"/>`;
+        return `<g class="shape-hit" data-box-id="${b.id}" style="pointer-events:auto">
+          ${body}
+          ${vertices}
+          <text x="${labelPt.x}" y="${Math.max(2, labelPt.y - 1.5)}" fill="#fff" font-size="2.2" style="paint-order:stroke;stroke:${color};stroke-width:0.6px;pointer-events:none">${b.label}</text>
+        </g>`;
+      }).join('');
+    }
+
+    function selectShape(id) {
+      if (isDraggingVertex) return;
+      selectedBoxId = id;
+      selectedVertexIndex = -1;
+      renderBoxes();
+      renderObjectsList();
+    }
+
+    function syncPolyDom(box) {
+      if (!box?.points?.length) return;
+      const g = document.querySelector(`g[data-box-id="${box.id}"]`);
+      if (!g) return;
+      const pts = box.points.map(p => `${p.x},${p.y}`).join(' ');
+      const shape = g.querySelector('polygon, polyline');
+      if (shape) shape.setAttribute('points', pts);
+      g.querySelectorAll('circle.poly-vertex').forEach((c, i) => {
+        const pt = box.points[i];
+        if (!pt) return;
+        c.setAttribute('cx', pt.x);
+        c.setAttribute('cy', pt.y);
+      });
+      const text = g.querySelector('text');
+      if (text && box.points[0]) {
+        text.setAttribute('x', box.points[0].x);
+        text.setAttribute('y', Math.max(2, box.points[0].y - 1.5));
+      }
+    }
+
+    function startDragVertex(e, boxId, idx) {
+      e.stopPropagation();
+      e.preventDefault();
+      const box = frames[currentIndex]?.boxes.find(b => b.id === boxId);
+      if (!box?.points?.[idx]) return;
+      const needSelect = selectedBoxId !== boxId || selectedVertexIndex !== idx;
+      selectedBoxId = boxId;
+      selectedVertexIndex = idx;
+      if (needSelect) { renderBoxes(); renderObjectsList(); }
+      pushHistory();
+      isDraggingVertex = true;
+      vertexBox = box;
+      vertexIndex = idx;
+    }
+
+    function insertPolyVertex(e, boxId) {
+      e.stopPropagation();
+      e.preventDefault();
+      const box = frames[currentIndex]?.boxes.find(b => b.id === boxId);
+      if (!box?.points?.length || (box.type !== 'polygon' && box.type !== 'polyline')) return;
+      const p = getPctCoords(e);
+      let bestI = 0, bestD = Infinity;
+      const n = box.points.length;
+      const segs = box.type === 'polygon' ? n : n - 1;
+      for (let i = 0; i < segs; i++) {
+        const a = box.points[i], bpt = box.points[(i + 1) % n];
+        const d = distToSegment(p, a, bpt);
+        if (d < bestD) { bestD = d; bestI = i; }
+      }
+      if (bestD > 4) return;
+      pushHistory();
+      box.points.splice(bestI + 1, 0, { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)) });
+      if (box.source === 'JSON' || box.source === 'AI预标') box.source = '人工调整';
+      box.conf = null;
+      selectedBoxId = boxId;
+      renderAll();
+      showToast('已插入顶点');
+    }
+
+    function distToSegment(p, a, b) {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      if (!len2) return Math.hypot(p.x - a.x, p.y - a.y);
+      let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+    }
+
+    function deleteSelectedVertex() {
+      const idx = selectedVertexIndex;
+      const box = frames[currentIndex]?.boxes.find(b => b.id === selectedBoxId);
+      if (!box?.points || (box.type !== 'polygon' && box.type !== 'polyline')) return false;
+      if (idx < 0 || !box.points[idx]) return false;
+      const minPts = box.type === 'polygon' ? 3 : 2;
+      if (box.points.length <= minPts) { showToast(box.type === 'polygon' ? '多边形至少保留 3 个点' : '折线至少保留 2 个点'); return true; }
+      pushHistory();
+      box.points.splice(idx, 1);
+      selectedVertexIndex = -1;
+      vertexIndex = -1;
+      if (box.source === 'JSON' || box.source === 'AI预标') box.source = '人工调整';
+      renderAll();
+      return true;
+    }
+
+    function syncRectDom(box) {
+      if (!box) return;
+      const el = document.querySelector(`.bbox-item[data-box-id="${box.id}"]`);
+      if (!el) return;
+      el.style.left = `${box.x}%`;
+      el.style.top = `${box.y}%`;
+      el.style.width = `${box.w}%`;
+      el.style.height = `${box.h}%`;
+    }
+
+    function startDragBox(e, boxId) {
+      if (e.target.classList.contains('bbox-handle')) return;
+      e.stopPropagation();
+      const box = frames[currentIndex].boxes.find(b => b.id === boxId);
+      if (!box || !isRect(box)) return;
+      const needSelect = selectedBoxId !== boxId;
+      selectedBoxId = boxId;
+      selectedVertexIndex = -1;
+      if (needSelect) { renderBoxes(); renderObjectsList(); }
+      else renderObjectsList();
+      pushHistory();
+      const p = getPctCoords(e);
+      isDraggingBox = true; dragBox = box; dragOffsetX = p.x - box.x; dragOffsetY = p.y - box.y;
+    }
+
+    function startResizeBox(e, boxId, handle) {
+      e.stopPropagation(); e.preventDefault();
+      const box = frames[currentIndex]?.boxes.find(b => b.id === boxId);
+      if (!box || !isRect(box)) return;
+      const needSelect = selectedBoxId !== boxId;
+      selectedBoxId = boxId;
+      if (needSelect) { renderBoxes(); renderObjectsList(); }
+      pushHistory();
+      isResizingBox = true;
+      resizeBox = box;
+      resizeHandle = handle;
+      resizeStart = {
+        x: box.x, y: box.y, w: box.w, h: box.h,
+        pointer: getPctCoords(e)
+      };
+    }
+
+    function applyRectResize(p) {
+      if (!resizeBox || !resizeStart || !resizeHandle) return;
+      const s = resizeStart;
+      let left = s.x, top = s.y, right = s.x + s.w, bottom = s.y + s.h;
+      const h = resizeHandle;
+      if (h.includes('w')) left = Math.max(0, Math.min(right - MIN_BOX_SIZE, p.x));
+      if (h.includes('e')) right = Math.min(100, Math.max(left + MIN_BOX_SIZE, p.x));
+      if (h.includes('n')) top = Math.max(0, Math.min(bottom - MIN_BOX_SIZE, p.y));
+      if (h.includes('s')) bottom = Math.min(100, Math.max(top + MIN_BOX_SIZE, p.y));
+      resizeBox.x = Number(left.toFixed(2));
+      resizeBox.y = Number(top.toFixed(2));
+      resizeBox.w = Number((right - left).toFixed(2));
+      resizeBox.h = Number((bottom - top).toFixed(2));
+      if (resizeBox.source === 'JSON' || resizeBox.source === 'AI预标') resizeBox.source = '人工调整';
+      resizeBox.conf = null;
+    }
+
+    function changeBoxLabel(id, lbl) {
+      pushHistory();
+      const b = frames[currentIndex].boxes.find(x => x.id === id);
+      if (b) { b.label = lbl; b.color = getLabelColor(lbl); b.source = '人工确认'; b.conf = null; }
+      renderAll();
+    }
+    function toggleBoxVis(id) { const b = frames[currentIndex].boxes.find(x => x.id === id); if (b) b.visible = !b.visible; renderAll(); }
+    function removeBox(id) { pushHistory(); frames[currentIndex].boxes = frames[currentIndex].boxes.filter(x => x.id !== id); renderAll(); }
+
+    function renderObjectsList() {
+      const f = frames[currentIndex];
+      if (!f) {
+        document.getElementById('objCountBadge').textContent = '0';
+        document.getElementById('objectsList').innerHTML = `<div class="text-center py-6 text-slate-500">暂无样本，请先导入图片或文件夹</div>`;
+        return;
+      }
+      document.getElementById('objCountBadge').textContent = f.boxes.length;
+      document.getElementById('objectsList').innerHTML = f.boxes.length ? f.boxes.map(b => `
+        <div onclick="selectedBoxId=${b.id}; renderBoxes(); renderObjectsList();" class="theme-subpanel p-2 rounded-lg border flex items-center justify-between cursor-pointer ${b.id===selectedBoxId ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+          <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm" style="background:${getAnnColor(b)}"></span><div><div class="font-medium">${b.label} <span class="text-[10px] text-slate-500">${shapeTypeName[b.type || 'rect'] || ''}</span></div><div class="text-[10px] text-slate-400">${b.source}</div></div></div>
+          <div class="flex gap-1 items-center">
+            <input type="color" value="${getAnnColor(b)}" onclick="event.stopPropagation()" onchange="setAnnColor(${b.id}, this.value)" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="对象颜色">
+            <button onclick="event.stopPropagation(); toggleBoxVis(${b.id})">${b.visible ? '👁' : '🚫'}</button>
+            <button onclick="event.stopPropagation(); removeBox(${b.id})" class="text-rose-400">✕</button>
+          </div>
+        </div>`).join('') : `<div class="text-center py-6 text-slate-500">当前帧暂无标注；可用矩形 / 多边形 / 折线绘制，或按 C 复制上一帧</div>`;
+    }
+
+    function setAnnColor(id, color) {
+      const b = frames[currentIndex].boxes.find(x => x.id === id);
+      if (!b) return;
+      pushHistory();
+      b.color = color;
+      renderAll();
+    }
+
+    function renderLabelsList() {
+      document.getElementById('lblCountBadge').textContent = labels.length;
+      const hint = document.getElementById('activeLabelHint');
+      if (!labels.length) {
+        activeLabel = '';
+        hint.textContent = '未设置';
+        hint.style.color = '#64748b';
+        document.getElementById('labelsList').innerHTML =
+          `<div class="text-center py-6 text-slate-500">暂无标签，请在下方添加后开始标注</div>`;
+        return;
+      }
+      if (!activeLabel || !labels.some(l => l.name === activeLabel)) activeLabel = labels[0].name;
+      hint.textContent = activeLabel;
+      const activeColor = activeLabelColor();
+      const picker = document.getElementById('activeColorPicker');
+      if (picker) picker.value = activeColor;
+      hint.style.color = activeColor;
+      document.getElementById('labelsList').innerHTML = labels.map((l, idx) => `
+        <div onclick="activeLabel='${l.name}'; renderLabelsList();" class="theme-subpanel flex items-center justify-between p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+          <div class="flex items-center gap-2">
+            <input type="color" value="${l.color}" onclick="event.stopPropagation()" onchange="setLabelColor(${idx}, this.value)" class="w-6 h-6 rounded cursor-pointer border border-slate-600 bg-transparent p-0" title="标签颜色">
+            <span class="font-medium">${l.name}</span>
+          </div>
+          <button onclick="event.stopPropagation(); labels[${idx}].visible=!labels[${idx}].visible; renderAll();">${l.visible ? '👁' : '🚫'}</button>
+        </div>`).join('');
+    }
+
+    function ensureCanAnnotate() {
+      if (!frames.length) { showToast('请先导入图片或文件夹'); return false; }
+      if (!activeLabel) { showToast('请先在标签库添加标签'); return false; }
+      return true;
+    }
+
+    function addNewLabel() {
+      const inp = document.getElementById('newLabelInput'), name = inp.value.trim();
+      if (!name || labels.some(l => l.name === name)) return;
+      const color = document.getElementById('newLabelColor')?.value || palette[labels.length % palette.length];
+      labels.push({ name, color, visible: true });
+      activeLabel = name; inp.value = '';
+      renderLabelsList();
+    }
+
+    function saveFrameNote(v) { if (frames[currentIndex]) frames[currentIndex].note = v; }
+    function saveFrameVlm(v) { if (frames[currentIndex]) frames[currentIndex].vlmText = v; }
+    function generateVLMText() {
+      const f = frames[currentIndex];
+      if (!f) return;
+      const names = [...new Set(f.boxes.map(b => b.label))].join('、') || '无明显目标';
+      f.vlmText = `低照度端侧监控场景（${f.shortName}），画面包含：${names}（共 ${f.boxes.length} 个实例）。`;
+      document.getElementById('frameVlmInput').value = f.vlmText;
+    }
+
+    function renderThumbs() {
+      const filtered = frames.filter(f => currentFilter === 'all' || f.status === currentFilter);
+      document.getElementById('thumbList').innerHTML = filtered.map(f => {
+        const idx = frames.indexOf(f), isActive = idx === currentIndex;
+        const badge = f.status === 'pass' ? '<span class="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px]">✓</span>'
+          : f.status === 'reject' ? '<span class="w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center text-[9px]">✕</span>'
+          : '<span class="w-2.5 h-2.5 rounded-full bg-slate-500/80"></span>';
+        return `
+          <div id="thumb-${idx}" onclick="selectFrame(${idx})" title="${f.fullName}" class="relative rounded-lg overflow-hidden cursor-pointer border-2 ${isActive ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-slate-800'}">
+            <div class="relative aspect-[4/3] bg-[#1e2022]">${thumbMediaHtml(f, { stroke: 1.4 })}
+              <div class="absolute top-1 left-1 px-1 rounded bg-black/65 text-[9px] font-mono text-slate-200 z-[1]">#${String(f.id).padStart(2,'0')} · ${f.boxes.length}框</div>
+              <div class="absolute top-1 right-1 z-[1]">${badge}</div>
+              <div class="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/90 to-transparent z-[1]"><span class="font-mono text-[10px] text-slate-200">${f.shortName}</span></div>
+            </div>
+          </div>`;
+      }).join('');
+
+      const verified = frames.filter(f => f.status !== 'pending').length;
+      document.getElementById('progressText').textContent = `${verified}/${frames.length}`;
+      document.getElementById('progressBar').style.width = `${frames.length ? (verified/frames.length)*100 : 0}%`;
+      document.getElementById('pageIndicator').textContent = frames.length ? `${currentIndex + 1} / ${frames.length}` : '0 / 0';
+      document.getElementById('currentFilePath').textContent = frames[currentIndex]?.fullName || '未导入样本';
+      syncStatusButtons();
+    }
+
+    function selectFrame(idx) {
+      cancelPolyDraft();
+      const realImg = document.getElementById('realCanvasImg');
+      const empty = document.getElementById('canvasEmptyState');
+      const canvas = document.getElementById('imageCanvas');
+      if (!frames.length) {
+        currentIndex = 0;
+        selectedBoxId = null;
+        selectedVertexIndex = -1;
+        historyStack = [];
+        realImg.classList.add('hidden');
+        realImg.removeAttribute('src');
+        empty.classList.remove('hidden');
+        canvas.classList.remove('border', 'border-slate-800', 'shadow-2xl', 'bg-[#0B0F17]');
+        document.getElementById('frameNoteInput').value = '';
+        document.getElementById('frameVlmInput').value = '';
+        renderAll();
+        return;
+      }
+      currentIndex = Math.max(0, Math.min(idx, frames.length - 1));
+      const f = frames[currentIndex];
+      selectedBoxId = f.boxes[0]?.id || null;
+      selectedVertexIndex = -1;
+      historyStack = [];
+      canvas.classList.add('border', 'border-slate-800', 'shadow-2xl', 'bg-[#0B0F17]');
+      if (f.imgUrl) {
+        empty.classList.add('hidden');
+        realImg.src = f.imgUrl;
+        realImg.classList.remove('hidden');
+      } else {
+        realImg.classList.add('hidden');
+        realImg.removeAttribute('src');
+        empty.classList.remove('hidden');
+      }
+      document.getElementById('frameNoteInput').value = f.note || '';
+      document.getElementById('frameVlmInput').value = f.vlmText || '';
+      renderAll();
+      document.getElementById(`thumb-${currentIndex}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function renderAll() {
+      renderBoxes(); renderObjectsList(); renderLabelsList(); renderThumbs();
+      const ds = document.getElementById('page-dataset');
+      if (ds && !ds.classList.contains('hidden')) renderDatasetGrid();
+    }
+    function prevImage() { if (currentIndex > 0) selectFrame(currentIndex - 1); }
+    function nextImage() { if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1); }
+    function setStatus(s) { if (!frames.length) return; frames[currentIndex].status = s; renderThumbs(); }
+    function syncStatusButtons() {
+      const s = frames[currentIndex]?.status || 'pending';
+      document.getElementById('status-pending').className = `px-2 py-1 rounded-md ${s==='pending' ? 'bg-slate-700 text-white font-medium' : 'text-slate-400'}`;
+      document.getElementById('status-pass').className = `px-2 py-1 rounded-md ${s==='pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400'}`;
+      document.getElementById('status-reject').className = `px-2 py-1 rounded-md ${s==='reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400'}`;
+    }
+    function setFilter(flt) {
+      currentFilter = flt;
+      ['all','pending','pass','reject'].forEach(k => document.getElementById(`flt-${k}`).className = k===flt ? 'py-1 rounded bg-slate-700 text-white' : 'py-1 rounded text-slate-400');
+      renderThumbs();
+    }
+    function toggleDockSide() {
+      const p = document.getElementById('filmstripPanel'), btn = document.getElementById('dockToggleBtn');
+      if (dockSide === 'left') { dockSide = 'right'; p.classList.replace('order-2','order-4'); btn.textContent = '帧列：右侧 ⇄'; }
+      else { dockSide = 'left'; p.classList.replace('order-4','order-2'); btn.textContent = '帧列：左侧 ⇄'; }
+    }
+    function toggleFilmstrip() { document.getElementById('collapseThumbBtn').textContent = document.getElementById('filmstripPanel').classList.toggle('hidden') ? '展开' : '收起'; }
+    function toggleEnhancePanel() { document.getElementById('enhancePanel').classList.toggle('hidden'); }
+    function applyFilters() {
+      let b = Number(document.getElementById('brightSlider').value), c = Number(document.getElementById('contrastSlider').value);
+      document.getElementById('brightVal').textContent = b.toFixed(2); document.getElementById('contrastVal').textContent = c.toFixed(2);
+      document.getElementById('opacityVal').textContent = `${Math.round(Number(document.getElementById('opacitySlider').value)*100)}%`;
+      if (document.getElementById('claheToggle').checked) { b *= 1.2; c *= 1.45; }
+      const f = `brightness(${b}) contrast(${c}) ${document.getElementById('thermalToggle').checked ? 'sepia(1) hue-rotate(180deg) saturate(3)' : ''}`;
+      document.getElementById('realCanvasImg').style.filter = f;
+      renderBoxes();
+    }
+    function resetEnhance() { document.getElementById('brightSlider').value=1; document.getElementById('contrastSlider').value=1; document.getElementById('opacitySlider').value=0.22; document.getElementById('claheToggle').checked=false; document.getElementById('thermalToggle').checked=false; applyFilters(); }
+    function toggleGrid() { document.getElementById('gridOverlay').classList.toggle('hidden'); }
+    function updateConf(v) { document.getElementById('confVal').textContent = Number(v).toFixed(2); renderBoxes(); }
+    function switchRightTab(t) { ['objects','labels','vlm'].forEach(x => { document.getElementById(`panel-${x}`).classList.toggle('hidden', x!==t); document.getElementById(`tab-${x}`).className = x===t ? 'flex-1 py-2.5 text-center font-medium text-blue-400 border-b-2 border-blue-500' : 'flex-1 py-2.5 text-center font-medium text-slate-400'; }); }
+
+    function handleLocalFiles(fileList, isFolder) {
+      const imgs = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+      if (!imgs.length) return showToast('未检测到图片文件');
+      const mode = document.getElementById('importMode').value, base = mode==='append' ? frames.length : 0;
+      const added = imgs.map((f, i) => ({ id: base+i+1, shortName: f.name.slice(0,10), fullName: f.webkitRelativePath||f.name, status:'pending', imgUrl: URL.createObjectURL(f), vlmText:'', note:'', boxes:[] }));
+      frames = mode==='replace' ? added : frames.concat(added);
+      if (mode==='replace') currentIndex = 0;
+      closeModal('importModal'); selectFrame(currentIndex); renderDatasetGrid(); showToast(`成功导入 ${imgs.length} 张图像`);
+    }
+    let _aiInferBusy = false;
+    let _aiInferMode = 'current';
+
+    function onAIModelsListed(info) {
+      const sel = document.getElementById('aiModelSelect');
+      const st = document.getElementById('aiInferStatus');
+      if (!sel) return;
+      const models = (info && info.models) || [];
+      if (!info || !info.ok || !models.length) {
+        sel.innerHTML = `<option value="">${(info && info.message) || '暂无可用检测模型'}</option>`;
+        if (st) st.textContent = (info && info.message) || '模型列表为空';
+        return;
+      }
+      const prev = sel.value;
+      sel.innerHTML = models.map(m =>
+        `<option value="${String(m.config_file).replace(/"/g, '&quot;')}">${m.display_name}${m.custom ? '（自定义）' : ''}</option>`
+      ).join('');
+      if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+      if (st) st.textContent = info.message || `已加载 ${models.length} 个模型`;
+    }
+
+    function getAIInferPayload() {
+      const sel = document.getElementById('aiModelSelect');
+      const conf = Number(document.getElementById('confSlider')?.value || 0.5);
+      const replace = !!document.getElementById('aiReplaceToggle')?.checked;
+      let paths = [];
+      if (_aiInferMode === 'batch') {
+        paths = frames.filter(f => f && f.path && !(f.boxes && f.boxes.length)).map(f => f.path);
+      } else {
+        const f = frames[currentIndex];
+        if (f && f.path) paths = [f.path];
+      }
+      return {
+        config_file: sel?.value || '',
+        conf,
+        replace: _aiInferMode === 'batch' ? true : replace,
+        mode: _aiInferMode,
+        paths
+      };
+    }
+
+    function _setAIBusy(busy) {
+      _aiInferBusy = !!busy;
+      const btn = document.getElementById('aiRunBtn');
+      if (btn) {
+        btn.disabled = !!busy;
+        btn.classList.toggle('opacity-60', !!busy);
+      }
+    }
+
+    function runAIOnCurrentFrame() {
+      if (_aiInferBusy) { showToast('正在推理，请稍候…'); return; }
+      if (!frames.length) { showToast('请先导入图像'); return; }
+      const f = frames[currentIndex];
+      if (!f || !f.path) { showToast('当前帧无本地路径，请用壳导入图像'); return; }
+      const sel = document.getElementById('aiModelSelect');
+      if (!sel || !sel.value) { showToast('请先选择模型'); return; }
+      _aiInferMode = 'current';
+      _setAIBusy(true);
+      const st = document.getElementById('aiInferStatus');
+      if (st) st.textContent = '正在提交推理…';
+      studioBridge('studio://ai-run');
+    }
+
+    function runBatchAIPrelabel() {
+      if (_aiInferBusy) { showToast('正在推理，请稍候…'); return; }
+      if (!frames.length) { showToast('请先导入图像'); return; }
+      const empty = frames.filter(f => f && f.path && !(f.boxes && f.boxes.length));
+      if (!empty.length) { showToast('没有空样本可预标（已有框的图已跳过）'); return; }
+      const sel = document.getElementById('aiModelSelect');
+      if (!sel || !sel.value) {
+        openAIModal();
+        showToast('请先在弹窗中选择模型，再点「批量空样本」');
+        return;
+      }
+      _aiInferMode = 'batch';
+      _setAIBusy(true);
+      openAIModal();
+      const st = document.getElementById('aiInferStatus');
+      if (st) st.textContent = `批量推理 ${empty.length} 张空样本…`;
+      studioBridge('studio://ai-run');
+    }
+
+    function _showAIProgress(show) {
+      const wrap = document.getElementById('aiProgressWrap');
+      if (!wrap) return;
+      wrap.classList.toggle('hidden', !show);
+    }
+
+    function _setAIProgress(pct, label) {
+      _showAIProgress(true);
+      const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      const bar = document.getElementById('aiProgressBar');
+      const pctEl = document.getElementById('aiProgressPct');
+      const lab = document.getElementById('aiProgressLabel');
+      if (bar) bar.style.width = `${p}%`;
+      if (pctEl) pctEl.textContent = `${p}%`;
+      if (lab && label) lab.textContent = label;
+    }
+
+    function onAIInferProgress(info) {
+      if (!info) return;
+      const st = document.getElementById('aiInferStatus');
+      const phase = info.phase || info.status || '';
+      if (phase === 'download' || info.status === 'download') {
+        _setAIProgress(info.pct, '下载模型权重');
+        if (st) st.textContent = info.message || '正在下载…';
+        return;
+      }
+      if (phase === 'load' || info.status === 'loading') {
+        _setAIProgress(info.pct || 0, '加载模型');
+        if (st) st.textContent = info.message || '正在加载模型…';
+        return;
+      }
+      if (phase === 'load_done') {
+        _setAIProgress(100, '模型已就绪');
+        if (st) st.textContent = info.message || '';
+        return;
+      }
+      if (phase === 'infer' || info.status === 'progress') {
+        let pct = info.pct;
+        if (pct == null && info.total) pct = Math.round(((info.current || 0) / info.total) * 100);
+        _setAIProgress(pct || 0, `推理 ${info.current || 0}/${info.total || 0}`);
+        if (st) st.textContent = info.message || '';
+        return;
+      }
+      if (info.status === 'start') {
+        _setAIProgress(0, '准备中');
+        if (st) {
+          st.className = 'text-[11px] text-slate-500 min-h-[1.25rem] leading-relaxed';
+          st.textContent = info.message || '开始 AI 预标…';
+        }
+        return;
+      }
+      if (st && info.message) {
+        st.className = 'text-[11px] text-slate-500 min-h-[1.25rem] leading-relaxed';
+        st.textContent = info.message;
+      }
+    }
+
+    function onAIInferResult(info) {
+      _setAIBusy(false);
+      const st = document.getElementById('aiInferStatus');
+      if (!info || !info.ok) {
+        const msg = (info && info.message) || 'AI 预标失败';
+        if (st) { st.textContent = msg; st.className = 'text-[11px] text-rose-400 min-h-[1.25rem] leading-relaxed'; }
+        _setAIProgress(0, '失败');
+        showToast(msg);
+        return;
+      }
+      const level = info.level || ((info.total_boxes || 0) > 0 ? 'ok' : 'empty');
+      const byPath = new Map();
+      (info.frames || []).forEach(r => { if (r && r.path) byPath.set(r.path, r); });
+      const replace = info.replace !== false;
+      let applied = 0;
+      let boxCount = 0;
+      const labelNames = [...(info.labels || [])];
+      frames.forEach(f => {
+        if (!f || !f.path || !byPath.has(f.path)) return;
+        const r = byPath.get(f.path);
+        if (r.error) return; // keep existing boxes on hard failure for that frame
+        const boxes = Array.isArray(r.boxes) ? r.boxes : [];
+        if (f.path === frames[currentIndex]?.path) pushHistory();
+        if (replace) f.boxes = boxes;
+        else f.boxes = (f.boxes || []).concat(boxes);
+        boxes.forEach(b => { if (b && b.label) labelNames.push(b.label); });
+        boxCount += boxes.length;
+        if (boxes.length && f.status === 'pending') f.status = 'pass';
+        applied += 1;
+      });
+      mergeImportedLabels(labelNames, true);
+      if (frames[currentIndex]?.boxes?.length) {
+        selectedBoxId = frames[currentIndex].boxes[frames[currentIndex].boxes.length - 1].id;
+      }
+      renderAll();
+      renderDatasetGrid();
+      const msg = info.message || (boxCount
+        ? `AI 预标完成：${applied} 张，${boxCount} 框`
+        : '未检测到目标');
+      if (st) {
+        st.textContent = msg;
+        st.className = level === 'ok'
+          ? 'text-[11px] text-emerald-400 min-h-[1.25rem] leading-relaxed'
+          : level === 'empty'
+            ? 'text-[11px] text-amber-300 min-h-[1.25rem] leading-relaxed'
+            : 'text-[11px] text-rose-400 min-h-[1.25rem] leading-relaxed';
+      }
+      _setAIProgress(level === 'ok' ? 100 : (level === 'empty' ? 100 : 0), level === 'ok' ? '完成' : (level === 'empty' ? '未检出' : '失败'));
+      showToast(msg);
+      // Only auto-close when we actually got boxes
+      if (level === 'ok' && boxCount > 0) closeModal('aiModal');
+    }
+
+    function frameHasAnnotation(f) {
+      if (!f) return false;
+      if (Array.isArray(f.boxes) && f.boxes.length) return true;
+      if (String(f.note || '').trim()) return true;
+      if (String(f.vlmText || '').trim()) return true;
+      return false;
+    }
+
+    function framesForScope(scope) {
+      const s = scope || 'labeled';
+      let list = frames.filter(f => f && f.path);
+      if (s === 'current') {
+        const f = frames[currentIndex];
+        list = f && f.path ? [f] : [];
+      } else if (s === 'pass') {
+        list = list.filter(f => f.status === 'pass');
+      } else if (s === 'labeled') {
+        list = list.filter(frameHasAnnotation);
+      }
+      // 'all' keeps every frame with a local path (may write empty JSON)
+      return list;
+    }
+
+    function getSavePayload() {
+      const scope = document.getElementById('exportScope')?.value || 'labeled';
+      return {
+        frames: framesForScope(scope).map(f => ({
+          path: f.path,
+          boxes: f.boxes || [],
+          note: f.note || '',
+          status: f.status || 'pending',
+          vlmText: f.vlmText || ''
+        }))
+      };
+    }
+
+    let _savingLabels = false;
+    function studioSaveLabels() {
+      if (_savingLabels) { showToast('正在保存，请稍候…'); return; }
+      if (!frames.length) { showToast('请先导入图像后再保存'); return; }
+      const payload = getSavePayload();
+      if (!payload.frames.length) {
+        const scope = document.getElementById('exportScope')?.value || 'labeled';
+        showToast(scope === 'all'
+          ? '没有带本地路径的图像（请用壳导入）'
+          : '当前范围内没有已标注样本');
+        return;
+      }
+      _savingLabels = true;
+      showToast(`正在保存 ${payload.frames.length} 个标注文件…`);
+      studioBridge('studio://save-labels');
+    }
+
+    function onSaveLabelsResult(info) {
+      _savingLabels = false;
+      if (!info) return;
+      const msg = info.message || `已保存 ${info.saved || 0} 个标注文件`;
+      showToast(msg);
+      if ((info.saved || 0) > 0) closeModal('exportModal');
+      if (info.failed > 0 && Array.isArray(info.errors) && info.errors.length) {
+        console.warn('[save-labels]', info.errors);
+      }
+    }
+
+    function executeRealExport() {
+      const fmt = document.getElementById('exportFormat').value;
+      const scope = document.getElementById('exportScope').value;
+      const list = framesForScope(scope);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: fmt, annotations: list }, null, 2)], { type:'application/json' }));
+      a.download = `edgeai_export_${fmt}.json`; a.click(); closeModal('exportModal'); showToast(`已导出 ${list.length} 条数据`);
+    }
+    function renderDatasetGrid() {
+      document.getElementById('dsVerifiedStat').textContent = `${frames.filter(f=>f.status!=='pending').length} / ${frames.length}`;
+      document.getElementById('dsTotalCount').textContent = `${frames.length} 张`;
+      document.getElementById('dsTotalBoxes').textContent = frames.reduce((a,f)=>a+f.boxes.length, 0);
+      if (!frames.length) {
+        document.getElementById('datasetGrid').innerHTML =
+          `<div class="col-span-full text-center py-10 text-slate-500">暂无样本，请点击「导入本地文件 / 文件夹」</div>`;
+        return;
+      }
+      document.getElementById('datasetGrid').innerHTML = frames.map((f, idx) => `
+        <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg overflow-hidden">
+          <div class="relative aspect-[4/3] bg-[#1e2022]">${thumbMediaHtml(f, { stroke: 1.1 })}
+            ${f.boxes.length ? `<div class="absolute top-1 left-1 px-1 rounded bg-black/65 text-[9px] font-mono text-slate-200 z-[1]">${f.boxes.length}框</div>` : ''}
+          </div>
+          <div class="p-2 flex justify-between"><span class="font-mono text-[11px] truncate max-w-[90px]">${f.shortName}</span><button onclick="selectFrame(${idx}); switchPage('annotate');" class="text-blue-400">去标注 →</button></div>
+        </div>`).join('');
+    }
+    let _trainBusy = false;
+    let trainDataset = null;
+    let trainLastArtifact = null;
+    let trainGpuEnv = null;
+    // 真训练曲线点：{ epoch, map50, box_loss }
+    let trainCurvePts = [];
+
+    function resetTrainCurve() {
+      trainCurvePts = [];
+      const mapEl = document.getElementById('trainMapCurve');
+      const lossEl = document.getElementById('trainLossCurve');
+      if (mapEl) mapEl.setAttribute('d', '');
+      if (lossEl) lossEl.setAttribute('d', '');
+    }
+
+    function _normMap(v) {
+      const n = Number(v);
+      if (Number.isNaN(n)) return null;
+      return n > 1 ? n / 100 : n; // 兼容 0~1 与百分数
+    }
+
+    function _pointsToPath(pts) {
+      if (!pts.length) return '';
+      if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      return pts.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    }
+
+    function _renderTrainCurves() {
+      const W = 500, H = 120, padY = 10;
+      const totalHint = Math.max(
+        1,
+        ...trainCurvePts.map(p => p.epoch || 0),
+        parseInt((document.getElementById('trainEpochText').textContent || '').split('/').pop(), 10) || 1
+      );
+      const mapVals = trainCurvePts.map(p => _normMap(p.map50)).filter(v => v != null);
+      const lossVals = trainCurvePts.map(p => p.box_loss).filter(v => v != null && !Number.isNaN(Number(v))).map(Number);
+      const lossMin = lossVals.length ? Math.min(...lossVals) : 0;
+      const lossMax = lossVals.length ? Math.max(...lossVals) : 1;
+      const lossSpan = Math.max(1e-6, lossMax - lossMin);
+
+      const mapPts = [];
+      const lossPts = [];
+      trainCurvePts.forEach(p => {
+        const x = ((Math.max(1, p.epoch) - 1) / Math.max(1, totalHint - 1 || 1)) * W;
+        const map = _normMap(p.map50);
+        if (map != null) {
+          // mAP 越高越靠上
+          mapPts.push({ x, y: padY + (1 - Math.min(1, Math.max(0, map))) * (H - 2 * padY) });
+        }
+        if (p.box_loss != null && !Number.isNaN(Number(p.box_loss))) {
+          const t = (Number(p.box_loss) - lossMin) / lossSpan;
+          // loss 越高越靠上（训练中应逐渐下降）
+          lossPts.push({ x, y: padY + (1 - t) * (H - 2 * padY) });
+        }
+      });
+      // 单点时稍拉宽，避免看不见
+      if (mapPts.length === 1) mapPts.push({ x: Math.min(W, mapPts[0].x + 8), y: mapPts[0].y });
+      if (lossPts.length === 1) lossPts.push({ x: Math.min(W, lossPts[0].x + 8), y: lossPts[0].y });
+      document.getElementById('trainMapCurve').setAttribute('d', _pointsToPath(mapPts));
+      document.getElementById('trainLossCurve').setAttribute('d', _pointsToPath(lossPts));
+    }
+
+    function _upsertTrainCurve(info) {
+      const epoch = Math.max(0, Number(info.epoch) || 0);
+      if (epoch <= 0 && info.status === 'starting') {
+        resetTrainCurve();
+        return;
+      }
+      if (epoch <= 0) return;
+      let pt = trainCurvePts.find(p => p.epoch === epoch);
+      if (!pt) {
+        pt = { epoch, map50: null, box_loss: null };
+        trainCurvePts.push(pt);
+        trainCurvePts.sort((a, b) => a.epoch - b.epoch);
+      }
+      if (info.map50 != null) pt.map50 = Number(info.map50);
+      if (info.box_loss != null) pt.box_loss = Number(info.box_loss);
+      _renderTrainCurves();
+    }
+
+    function refreshGpuEnv() {
+      if (location.protocol === 'file:') {
+        location.href = 'studio://gpu-status';
+        return;
+      }
+      document.getElementById('trainGpuTitle').textContent = '请在桌面壳中检测显卡';
+      document.getElementById('trainGpuDetail').textContent = '浏览器预览无法探测 NVIDIA / CUDA。';
+    }
+
+    function onGpuEnv(info) {
+      if (!info) return;
+      trainGpuEnv = info;
+      const banner = document.getElementById('trainGpuBanner');
+      const title = document.getElementById('trainGpuTitle');
+      const detail = document.getElementById('trainGpuDetail');
+      const meta = document.getElementById('trainGpuMeta');
+      const slow = document.getElementById('trainSlowReason');
+      title.textContent = info.title || '训练环境';
+      detail.textContent = info.detail || '';
+      meta.textContent = [
+        `训练设备：${info.train_device || '—'}`,
+        `驱动：${info.driver_version || '—'}`,
+        `算力：${info.compute_capability || '—'}`,
+        `要求：${info.product_requirement || ''}`,
+        `最低驱动：${info.min_driver || ''} · ${info.cuda_runtime || ''}`
+      ].filter(Boolean).join(' · ');
+      banner.classList.remove('border-emerald-500/40', 'border-amber-500/40', 'border-rose-500/40', 'bg-emerald-500/5', 'bg-amber-500/5', 'bg-rose-500/5');
+      if (info.status === 'ok') {
+        banner.classList.add('border-emerald-500/40', 'bg-emerald-500/5');
+        slow.classList.add('hidden');
+        slow.textContent = '';
+      } else if (info.status === 'warn') {
+        banner.classList.add('border-amber-500/40', 'bg-amber-500/5');
+        slow.classList.remove('hidden');
+        slow.textContent = '可能偏慢或不在官方支持范围：' + (info.detail || '');
+      } else {
+        banner.classList.add('border-rose-500/40', 'bg-rose-500/5');
+        slow.classList.remove('hidden');
+        slow.textContent = '本产品只支持 GPU 训练，当前无法开训。原因：' + (info.detail || '未知');
+      }
+      // 无 GPU 时禁用开训按钮（训练中除外）
+      if (!_trainBusy) {
+      const btn = document.getElementById('trainBtn');
+        const block = info.status === 'unsupported';
+        btn.disabled = block;
+        btn.classList.toggle('opacity-60', block);
+        btn.classList.toggle('cursor-not-allowed', block);
+      }
+    }
+
+    function _showSlowReason(text) {
+      const slow = document.getElementById('trainSlowReason');
+      if (!text) return;
+      slow.classList.remove('hidden');
+      slow.textContent = text;
+    }
+
+    function pickTrainDataset() {
+      // 桌面壳：studio:// 由 PyQt 拦截并弹系统文件框；纯浏览器打开时给提示
+      if (location.protocol === 'file:') {
+        location.href = 'studio://pick-train-dataset';
+        return;
+      }
+      showToast('请在桌面壳（edgeai-studio）中选择 data.yaml');
+    }
+
+    function onTrainDatasetPicked(info) {
+      if (!info || !info.data_yaml) return;
+      trainDataset = info;
+      const pathEl = document.getElementById('trainDatasetPath');
+      const metaEl = document.getElementById('trainDatasetMeta');
+      pathEl.textContent = info.data_yaml;
+      pathEl.title = info.data_yaml;
+      pathEl.classList.remove('text-slate-500');
+      pathEl.classList.add('text-slate-200');
+      const classes = (info.class_names || []).join(', ') || '—';
+      metaEl.textContent = `${info.display_name} · 图 ${info.image_count} / 标注 ${info.label_count} · 类别 [${classes}]`;
+      metaEl.className = 'text-[11px] text-emerald-400';
+      showToast(`已选择数据集：${info.display_name}`);
+    }
+
+    function _num(id, fallback) {
+      const el = document.getElementById(id);
+      const v = el ? parseFloat(el.value) : NaN;
+      return Number.isFinite(v) ? v : fallback;
+    }
+    function _int(id, fallback) {
+      const el = document.getElementById(id);
+      const v = el ? parseInt(el.value, 10) : NaN;
+      return Number.isFinite(v) ? v : fallback;
+    }
+    function _checked(id, fallback) {
+      const el = document.getElementById(id);
+      return el ? !!el.checked : !!fallback;
+    }
+
+    function syncTrainOptimizerUI() {
+      const opt = (document.getElementById('trainOptimizer') || {}).value || 'auto';
+      const auto = opt === 'auto';
+      ['trainLr0', 'trainMomentum'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = auto;
+        el.classList.toggle('opacity-50', auto);
+        el.classList.toggle('cursor-not-allowed', auto);
+      });
+    }
+
+    function getTrainRequest() {
+      if (!trainDataset || !trainDataset.data_yaml) return null;
+      const epochs = Math.max(1, _int('trainEpochs', 1));
+      const imgsz = Math.max(32, _int('trainImgsz', 640));
+      const optimizer = (document.getElementById('trainOptimizer') || {}).value || 'auto';
+      const closeMosaicRaw = _int('trainCloseMosaic', 10);
+      return {
+        data_yaml: trainDataset.data_yaml,
+        display_name: trainDataset.display_name || '',
+        epochs,
+        batch: Math.max(1, _int('trainBatch', 16)),
+        imgsz,
+        device: String((document.getElementById('trainDevice') || {}).value || '0').trim() || '0',
+        seed: Math.max(0, _int('trainSeed', 42)),
+        workers: Math.max(0, _int('trainWorkers', 0)),
+        pretrained: (document.getElementById('trainPretrained') || {}).value || 'yolov8n.pt',
+        optimizer,
+        lr0: _num('trainLr0', 0.001),
+        lrf: _num('trainLrf', 0.01),
+        momentum: _num('trainMomentum', 0.937),
+        weight_decay: _num('trainWeightDecay', 0.0005),
+        cos_lr: _checked('trainCosLr', false),
+        warmup_epochs: Math.max(0, _num('trainWarmupEpochs', 3)),
+        amp: _checked('trainAmp', true),
+        deterministic: _checked('trainDeterministic', true),
+        box: _num('trainBox', 7.5),
+        cls: _num('trainCls', 0.5),
+        dfl: _num('trainDfl', 1.5),
+        hsv_h: _num('trainHsvH', 0.015),
+        hsv_s: _num('trainHsvS', 0.7),
+        hsv_v: _num('trainHsvV', 0.4),
+        degrees: _num('trainDegrees', 0),
+        translate: _num('trainTranslate', 0.1),
+        scale: _num('trainScale', 0.5),
+        flipud: _num('trainFlipud', 0),
+        fliplr: _num('trainFliplr', 0.5),
+        mosaic: _num('trainMosaic', 1),
+        mixup: _num('trainMixup', 0),
+        close_mosaic: Math.max(0, Math.min(epochs, closeMosaicRaw)),
+        export_onnx: true
+      };
+    }
+    syncTrainOptimizerUI();
+
+    function _fmtPct(v) {
+      if (v == null || Number.isNaN(Number(v))) return '—';
+      return `${(Number(v) * (Number(v) <= 1 ? 100 : 1)).toFixed(1)}%`;
+    }
+    function _fmtLoss(v) {
+      if (v == null || Number.isNaN(Number(v))) return '—';
+      return Number(v).toFixed(3);
+    }
+    function _fmtElapsed(sec) {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const mm = String(Math.floor(s / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      return `${mm}m ${ss}s`;
+    }
+    function _setTrainBusy(busy) {
+      _trainBusy = !!busy;
+      const btn = document.getElementById('trainBtn');
+      btn.disabled = _trainBusy;
+      btn.classList.toggle('opacity-60', _trainBusy);
+      btn.classList.toggle('cursor-not-allowed', _trainBusy);
+    }
+
+    function startTraining() {
+      if (_trainBusy) return;
+      if (!trainDataset || !trainDataset.data_yaml) {
+        showToast('请先选择训练数据集（data.yaml）');
+        pickTrainDataset();
+        return;
+      }
+      if (trainGpuEnv && trainGpuEnv.status === 'unsupported') {
+        const why = trainGpuEnv.detail || '当前无法使用 GPU';
+        _showSlowReason('已禁止开训（仅支持 GPU）：' + why);
+        showToast('无法 GPU 训练，已禁止开训');
+        return;
+      }
+      if (trainGpuEnv && trainGpuEnv.status === 'warn') {
+        _showSlowReason(trainGpuEnv.detail || '');
+      }
+      if (location.protocol === 'file:') {
+        location.href = 'studio://start-train';
+        return;
+      }
+      showToast('请在桌面壳（edgeai-studio）中启动训练');
+    }
+
+    function onTrainProgress(info) {
+      if (!info) return;
+      _setTrainBusy(true);
+      const name = info.display_name || info.run_name || 'train';
+      const total = Math.max(1, Number(info.total) || 1);
+      const epoch = Math.max(0, Number(info.epoch) || 0);
+      const pct = Math.min(100, Math.round((epoch / total) * 100));
+      if (info.status === 'starting') resetTrainCurve();
+      document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+      document.getElementById('trainStatusText').textContent =
+        info.status === 'starting' ? `准备训练 · ${name}` : `训练进行中 · ${name}`;
+        document.getElementById('trainProgressBar').style.width = `${pct}%`;
+      document.getElementById('trainEpochText').textContent = `Epoch ${epoch} / ${total}`;
+      if (info.map50 != null) document.getElementById('metricMap').textContent = _fmtPct(info.map50);
+      if (info.box_loss != null) document.getElementById('metricLoss').textContent = _fmtLoss(info.box_loss);
+      if (info.recall != null) document.getElementById('metricRecall').textContent = _fmtPct(info.recall);
+      const dev = info.device || '…';
+      document.getElementById('trainHwInfo').textContent = `${dev} · 耗时 ${_fmtElapsed(info.elapsed_sec)}`;
+      if (info.slow_reason) _showSlowReason(info.slow_reason);
+      _upsertTrainCurve(info);
+      document.getElementById('trainArtifactCard').classList.add('opacity-50');
+    }
+
+    function onTrainFinished(info) {
+      _setTrainBusy(false);
+      trainLastArtifact = info || null;
+      const name = (info && (info.display_name || info.run_name)) || 'train';
+      const total = (info && info.total) || 1;
+          document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+      document.getElementById('trainStatusText').textContent = `训练已完成 · ${name}`;
+      document.getElementById('trainProgressBar').style.width = '100%';
+      document.getElementById('trainEpochText').textContent = `Epoch ${total} / ${total}`;
+      if (info) {
+        if (info.map50 != null) document.getElementById('metricMap').textContent = _fmtPct(info.map50);
+        if (info.box_loss != null) document.getElementById('metricLoss').textContent = _fmtLoss(info.box_loss);
+        if (info.recall != null) document.getElementById('metricRecall').textContent = _fmtPct(info.recall);
+        document.getElementById('trainHwInfo').textContent =
+          `${info.device || '设备'} · 耗时 ${_fmtElapsed(info.elapsed_sec)}`;
+        if (info.slow_reason) _showSlowReason(info.slow_reason);
+        _upsertTrainCurve(info);
+        const parts = [];
+        if (info.best_pt) parts.push(`best.pt → ${info.best_pt}`);
+        if (info.onnx) parts.push(`onnx → ${info.onnx}`);
+        document.getElementById('trainArtifactTitle').textContent = '已生成训练权重';
+        document.getElementById('trainArtifactMeta').textContent = parts.join(' · ') || (info.save_dir || '');
+        document.getElementById('trainArtifactMeta').title = document.getElementById('trainArtifactMeta').textContent;
+      }
+      document.getElementById('trainArtifactCard').classList.remove('opacity-50');
+      syncDeployArtifactUI();
+      showToast(`训练完成：${name}`);
+    }
+
+    function onTrainFailed(info) {
+      _setTrainBusy(false);
+      const msg = (info && info.message) || '训练失败';
+      document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+      document.getElementById('trainStatusText').textContent = '训练失败';
+      document.getElementById('trainArtifactCard').classList.add('opacity-50');
+      _showSlowReason(msg);
+      document.getElementById('trainGpuTitle').textContent = '训练失败';
+      document.getElementById('trainGpuDetail').textContent = msg;
+      const banner = document.getElementById('trainGpuBanner');
+      banner.classList.remove('border-emerald-500/40', 'border-amber-500/40', 'bg-emerald-500/5', 'bg-amber-500/5');
+      banner.classList.add('border-rose-500/40', 'bg-rose-500/5');
+      showToast(msg);
+    }
+
+    function openTrainArtifactDir() {
+      const dir = trainLastArtifact && trainLastArtifact.save_dir;
+      if (!dir) return showToast('尚无训练产物目录');
+      // 不要把 Windows 路径塞进 studio://?path=（WebEngine 易崩）；目录由壳缓存
+      if (location.protocol === 'file:') {
+        location.href = 'studio://open-train-dir';
+        return;
+      }
+      showToast(dir);
+    }
+    function appendEdgeLog(html) {
+      const box = document.getElementById('edgeLogs');
+      if (!box) return;
+      const now = new Date();
+      const ts = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+      const row = document.createElement('div');
+      row.innerHTML = `<span class="text-slate-500">[${ts}]</span> ${html}`;
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
+    }
+    function renderDevices() {
+      document.getElementById('devicesGrid').innerHTML = devices.map((d, i) => {
+        const border = d.online && d.selected ? 'border-2 border-blue-500/60' : 'border border-slate-800';
+        const status = d.online
+          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px]">● 在线运行</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-slate-700 text-slate-400 text-[10px]">○ 离线休眠</span>';
+        const body = d.online ? `
+          <div class="flex justify-between"><span class="text-slate-500">当前模型</span><span class="font-mono text-slate-200">${d.model}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">推理耗时</span><span class="font-mono text-emerald-400">${d.latency}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">${d.loadLabel}</span><span class="font-mono text-slate-300">${d.loadValue}</span></div>
+        ` : `
+          <div class="flex justify-between"><span class="text-slate-500">上次模型</span><span class="font-mono text-slate-400">${d.model}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">最后心跳</span><span class="font-mono text-slate-400">${d.lastHeartbeat || '—'}</span></div>
+          <div class="flex justify-between"><span class="text-slate-500">IP 地址</span><span class="font-mono text-slate-400">${d.ip}</span></div>
+        `;
+        return `
+        <div class="theme-panel bg-[#111827] ${border} rounded-xl p-4 space-y-3 ${d.online ? '' : 'opacity-70'}">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-2 font-semibold font-mono text-white min-w-0">
+              <input type="checkbox" ${d.selected ? 'checked' : ''} ${d.online ? '' : 'disabled'}
+                onchange="devices[${i}].selected=this.checked; renderDevices();"
+                class="rounded bg-slate-800 border-slate-600">
+              <span class="truncate">${d.name}</span>
+            </label>
+            ${status}
+          </div>
+          <div class="theme-subpanel bg-[#0B0F17] rounded-lg p-2.5 space-y-1.5 text-[11px]">${body}</div>
+        </div>`;
+      }).join('');
+    }
+    function confirmAddDevice() {
+      const n = document.getElementById('newDevName').value.trim();
+      if (!n) return;
+      devices.unshift({
+        name: n, model: '待下发', prevModel: '无',
+        latency: '—', loadLabel: 'NPU 负载 / 温度', loadValue: '—',
+        online: true, selected: true, ip: '192.168.10.200'
+      });
+      closeModal('addDeviceModal');
+      renderDevices();
+      showToast(`已接入设备 ${n}`);
+    }
+    function _artifactBaseName(p) {
+      if (!p) return '';
+      const s = String(p).replace(/\\/g, '/');
+      const i = s.lastIndexOf('/');
+      return i >= 0 ? s.slice(i + 1) : s;
+    }
+
+    function getDeployPackageMeta() {
+      if (!trainLastArtifact || (!trainLastArtifact.best_pt && !trainLastArtifact.onnx && !trainLastArtifact.save_dir)) {
+        return null;
+      }
+      const run = trainLastArtifact.run_name || trainLastArtifact.display_name || 'train';
+      const best = trainLastArtifact.best_pt || '';
+      const onnx = trainLastArtifact.onnx || '';
+      // 一期：绑定训练产物；.rknn 转换未接入前用 pt/onnx 文件名展示
+      const packageName = _artifactBaseName(onnx) || _artifactBaseName(best) || run;
+      return {
+        run,
+        packageName,
+        best_pt: best,
+        onnx,
+        save_dir: trainLastArtifact.save_dir || ''
+      };
+    }
+
+    function syncDeployArtifactUI() {
+      const banner = document.getElementById('deployArtifactBanner');
+      const title = document.getElementById('deployArtifactTitle');
+      const detail = document.getElementById('deployArtifactDetail');
+      if (!banner || !title || !detail) return;
+      const meta = getDeployPackageMeta();
+      banner.classList.remove('border-emerald-500/40', 'bg-emerald-500/5', 'border-amber-500/40', 'bg-amber-500/5', 'border-slate-700');
+      if (!meta) {
+        banner.classList.add('border-slate-700');
+        title.textContent = '待下发模型：尚未绑定训练产物';
+        detail.textContent = '请先在训练页完成一次训练；完成后自动带入 best.pt / ONNX。真 SSH / RKNN 转换后续接入。';
+        return;
+      }
+      banner.classList.add('border-emerald-500/40', 'bg-emerald-500/5');
+      title.textContent = `待下发模型：${meta.packageName}`;
+      const bits = [];
+      if (meta.best_pt) bits.push(`best.pt → ${meta.best_pt}`);
+      if (meta.onnx) bits.push(`onnx → ${meta.onnx}`);
+      if (meta.save_dir) bits.push(`目录 → ${meta.save_dir}`);
+      bits.push('说明：当前为产物路径绑定；RKNN 转换与真下发尚未接入');
+      detail.textContent = bits.join(' · ');
+      detail.title = detail.textContent;
+    }
+
+    function deployToEdge() {
+      if (_deployTimer) return;
+      const meta = getDeployPackageMeta();
+      if (!meta) {
+        showToast('请先完成训练并生成产物，再下发');
+        syncDeployArtifactUI();
+        return;
+      }
+      const targets = devices.filter(d => d.online && d.selected);
+      if (!targets.length) {
+        showToast('请先勾选在线设备');
+        return;
+      }
+      const card = document.getElementById('deployProgressCard');
+      const btn = document.getElementById('deployBtn');
+      const steps = [
+        `正在校验训练产物 ${meta.packageName}...`,
+        '正在准备下发通道（演示：尚未接真 SSH）...',
+        `正在模拟推送 ${meta.packageName}...`,
+        '正在回写设备模型名...',
+        '路径绑定演示完成'
+      ];
+      card.classList.remove('hidden');
+      btn.disabled = true;
+      btn.classList.add('opacity-60', 'cursor-not-allowed');
+      let p = 0;
+      _deployTimer = setInterval(() => {
+        p = Math.min(100, p + 20);
+        const stepIdx = Math.min(steps.length - 1, Math.floor(p / 20) - 1);
+        document.getElementById('deployBar').style.width = `${p}%`;
+        document.getElementById('deployPercent').textContent = `${p}%`;
+        document.getElementById('deployStepText').textContent = steps[Math.max(0, stepIdx)];
+        if (p >= 100) {
+          clearInterval(_deployTimer);
+          _deployTimer = null;
+          targets.forEach(d => {
+            d.prevModel = d.model;
+            d.model = meta.packageName;
+          });
+          renderDevices();
+          appendEdgeLog(
+            `<span class="text-blue-400">[系统]</span> 已绑定训练产物 <span class="text-emerald-400">${meta.packageName}</span> 至 ${targets.length} 台设备（演示；真 SSH/RKNN 后置）`
+          );
+          btn.disabled = false;
+          btn.classList.remove('opacity-60', 'cursor-not-allowed');
+          showToast(`已绑定产物：${meta.packageName}`);
+        }
+      }, 280);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+      const k = e.key.toLowerCase();
+      if (k==='r') setTool('draw'); else if (k==='v') setTool('select');
+      else if (k==='p') setTool('polygon'); else if (k==='l') setTool('polyline');
+      else if (k==='h') toggleAllBoxes();
+      else if (k==='c') copyPrevFrameBoxes();
+      else if (k==='m') openAIModal();
+      else if (k===' ') { e.preventDefault(); togglePlaySequence(); }
+      else if (k==='a') prevImage(); else if (k==='d') nextImage(); else if (k==='1') setStatus('pass'); else if (k==='2') setStatus('reject');
+      else if (e.key==='Enter' && (currentTool==='polygon'||currentTool==='polyline')) { e.preventDefault(); finishPolyDraft(); }
+      else if (e.key==='Escape') cancelPolyDraft();
+      else if (e.key==='Delete'||e.key==='Backspace') deleteSelectedBox();
+      else if (e.ctrlKey&&k==='s'){ e.preventDefault(); studioSaveLabels(); }
+      else if (e.ctrlKey&&k==='z'){e.preventDefault(); undoAction();} else if (e.key==='?') openShortcutModal();
+    });
+    document.getElementById('canvasViewport').addEventListener('wheel', (e) => { e.preventDefault(); changeZoom(e.deltaY<0?0.1:-0.1); }, { passive:false });
+    renderColorPalette();
+    setTool('draw');
+    selectFrame(0);
+    renderDatasetGrid();
+  </script>
+</body>
+</html>

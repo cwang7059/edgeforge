@@ -1,0 +1,519 @@
+"""Ultralytics 真训练薄封装（后台线程 + 进度回调）。"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from PyQt6.QtCore import QThread, pyqtSignal
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_PRETRAINED_DIR = _REPO_ROOT / "userdata" / "pretrained"
+
+
+@dataclass(frozen=True)
+class TrainRequest:
+    data_yaml: str
+    display_name: str
+    epochs: int
+    batch: int
+    imgsz: int
+    device: str
+    seed: int
+    workers: int
+    pretrained: str
+    project_dir: str
+    run_name: str
+    # 高级：优化器 / 损失 / 增强 → 直接传给 Ultralytics train()
+    advanced: dict
+    export_onnx: bool = True
+
+
+def resolve_weights(pretrained: str) -> str:
+    """解析初始模型：本地 userdata/pretrained 优先，再回退文件名。"""
+    raw = (pretrained or "yolov8n.pt").strip() or "yolov8n.pt"
+    # yaml 结构：从零训，交给 Ultralytics
+    if raw.lower().endswith(".yaml") or raw.lower().endswith(".yml"):
+        name = Path(raw).name
+        for cand in (_PRETRAINED_DIR / name, _REPO_ROOT / name, Path(raw)):
+            if cand.is_file():
+                return str(cand.resolve())
+        return name
+
+    # weights/xxx.pt → 只取文件名在本地查找
+    name = Path(raw).name
+    for cand in (
+        _PRETRAINED_DIR / name,
+        _REPO_ROOT / "userdata" / "weights" / name,
+        _REPO_ROOT / name,
+        Path.cwd() / name,
+        Path(raw) if Path(raw).is_file() else None,
+    ):
+        if cand is not None and cand.is_file():
+            return str(cand.resolve())
+    # 回退文件名：可能触发下载（断网需预置）
+    return name
+
+
+def parse_train_request(payload: dict, project_dir: Path) -> TrainRequest:
+    """从页面 JSON 构造请求；缺字段或非法时抛 ValueError。"""
+    data_yaml = str(payload.get("data_yaml") or "").strip()
+    if not data_yaml:
+        raise ValueError("缺少 data.yaml 路径")
+    if not Path(data_yaml).is_file():
+        raise ValueError(f"找不到 data.yaml：{data_yaml}")
+
+    epochs = int(payload.get("epochs") or 0)
+    if epochs < 1:
+        raise ValueError("训练轮数至少为 1")
+    epochs = min(epochs, 1000)
+
+    batch = int(payload.get("batch") or 16)
+    if batch < 1:
+        raise ValueError("批大小至少为 1")
+    batch = min(batch, 256)
+
+    imgsz = int(payload.get("imgsz") or 640)
+    if imgsz < 32:
+        raise ValueError("输入边长至少为 32")
+    if imgsz % 32 != 0:
+        raise ValueError("输入边长建议为 32 的倍数（如 128/320/640/1024）")
+
+    seed = int(payload.get("seed") if payload.get("seed") is not None else 42)
+    if seed < 0:
+        raise ValueError("随机种子须为非负整数")
+
+    workers = int(payload.get("workers") if payload.get("workers") is not None else 0)
+    if workers < 0:
+        raise ValueError("workers 须为非负整数")
+    workers = min(workers, 32)
+
+    device = str(payload.get("device") or "0").strip() or "0"
+    pretrained = str(payload.get("pretrained") or "yolov8n.pt").strip()
+    advanced = _parse_advanced(payload, epochs)
+
+    display = str(payload.get("display_name") or Path(data_yaml).parent.name)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in display)
+    safe_name = (safe_name or "train").strip("_")[:64]
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    run_name = f"{safe_name}_{stamp}"
+
+    return TrainRequest(
+        data_yaml=data_yaml,
+        display_name=display,
+        epochs=epochs,
+        batch=batch,
+        imgsz=imgsz,
+        device=device,
+        seed=seed,
+        workers=workers,
+        pretrained=pretrained,
+        project_dir=str(project_dir.resolve()),
+        run_name=run_name,
+        advanced=advanced,
+        export_onnx=bool(payload.get("export_onnx", True)),
+    )
+
+
+def _f(payload: dict, key: str, default: float) -> float:
+    if payload.get(key) is None:
+        return float(default)
+    return float(payload[key])
+
+
+def _b(payload: dict, key: str, default: bool) -> bool:
+    if payload.get(key) is None:
+        return bool(default)
+    return bool(payload[key])
+
+
+def _parse_advanced(payload: dict, epochs: int) -> dict:
+    """解析高级训练参数；optimizer=auto 时不带 lr0/momentum。"""
+    optimizer = str(payload.get("optimizer") or "auto").strip() or "auto"
+    if optimizer not in {"auto", "SGD", "AdamW", "sgd", "adamw"}:
+        raise ValueError("优化器仅支持 auto / SGD / AdamW")
+    if optimizer.lower() == "sgd":
+        optimizer = "SGD"
+    elif optimizer.lower() == "adamw":
+        optimizer = "AdamW"
+
+    def _clamp01(name: str, val: float, lo: float = 0.0, hi: float = 1.0) -> float:
+        if not (lo <= val <= hi):
+            raise ValueError(f"{name} 须在 [{lo}, {hi}] 内")
+        return val
+
+    lrf = _clamp01("lrf", _f(payload, "lrf", 0.01), 1e-12, 1.0)
+    weight_decay = _clamp01("weight_decay", _f(payload, "weight_decay", 0.0005))
+    warmup_epochs = _f(payload, "warmup_epochs", 3.0)
+    if warmup_epochs < 0:
+        raise ValueError("warmup_epochs 须 ≥ 0")
+
+    box = _f(payload, "box", 7.5)
+    cls = _f(payload, "cls", 0.5)
+    dfl = _f(payload, "dfl", 1.5)
+    for n, v in (("box", box), ("cls", cls), ("dfl", dfl)):
+        if v <= 0:
+            raise ValueError(f"{n} 须 > 0")
+
+    degrees = _f(payload, "degrees", 0.0)
+    if not (0 <= degrees <= 180):
+        raise ValueError("degrees 须在 [0, 180]")
+
+    close_mosaic = int(payload.get("close_mosaic") if payload.get("close_mosaic") is not None else min(10, epochs))
+    if close_mosaic < 0:
+        raise ValueError("close_mosaic 须 ≥ 0")
+    close_mosaic = min(close_mosaic, epochs)
+
+    adv: dict = {
+        "optimizer": optimizer,
+        "lrf": lrf,
+        "weight_decay": weight_decay,
+        "cos_lr": _b(payload, "cos_lr", False),
+        "warmup_epochs": warmup_epochs,
+        "amp": _b(payload, "amp", True),
+        "deterministic": _b(payload, "deterministic", True),
+        "box": box,
+        "cls": cls,
+        "dfl": dfl,
+        "hsv_h": _clamp01("hsv_h", _f(payload, "hsv_h", 0.015)),
+        "hsv_s": _clamp01("hsv_s", _f(payload, "hsv_s", 0.7)),
+        "hsv_v": _clamp01("hsv_v", _f(payload, "hsv_v", 0.4)),
+        "degrees": degrees,
+        "translate": _clamp01("translate", _f(payload, "translate", 0.1)),
+        "scale": _clamp01("scale", _f(payload, "scale", 0.5)),
+        "flipud": _clamp01("flipud", _f(payload, "flipud", 0.0)),
+        "fliplr": _clamp01("fliplr", _f(payload, "fliplr", 0.5)),
+        "mosaic": _clamp01("mosaic", _f(payload, "mosaic", 1.0)),
+        "mixup": _clamp01("mixup", _f(payload, "mixup", 0.0)),
+        "close_mosaic": close_mosaic,
+    }
+    # auto 与手动互斥：auto 不传 lr0/momentum，避免界面“已设置”却被覆盖
+    if optimizer != "auto":
+        lr0 = _f(payload, "lr0", 0.001)
+        if not (0 < lr0 <= 1):
+            raise ValueError("lr0 须满足 0 < lr0 ≤ 1")
+        momentum = _f(payload, "momentum", 0.937)
+        if not (0 <= momentum < 1):
+            raise ValueError("momentum 须满足 0 ≤ momentum < 1")
+        adv["lr0"] = lr0
+        adv["momentum"] = momentum
+    return adv
+
+
+class TrainWorker(QThread):
+    """在后台线程跑 YOLO.train，经信号回传进度。"""
+
+    progress = pyqtSignal(dict)
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, request: TrainRequest, parent=None):
+        super().__init__(parent)
+        self._req = request
+        self._t0 = 0.0
+
+    def run(self) -> None:
+        self._t0 = time.time()
+        try:
+            result = self._train()
+        except Exception as exc:  # noqa: BLE001 — 统一回传界面
+            self.failed.emit(_friendly_train_error(exc))
+            return
+        self.finished_ok.emit(result)
+
+    def _emit_progress(
+        self,
+        *,
+        epoch: int,
+        total: int,
+        map50: float | None = None,
+        box_loss: float | None = None,
+        recall: float | None = None,
+        device: str = "",
+        status: str = "running",
+        slow_reason: str = "",
+    ) -> None:
+        elapsed = max(0.0, time.time() - self._t0)
+        payload = {
+            "status": status,
+            "epoch": epoch,
+            "total": total,
+            "map50": map50,
+            "box_loss": box_loss,
+            "recall": recall,
+            "device": device,
+            "elapsed_sec": round(elapsed, 1),
+            "run_name": self._req.run_name,
+            "display_name": self._req.display_name,
+        }
+        if slow_reason:
+            payload["slow_reason"] = slow_reason
+        self.progress.emit(payload)
+
+    def _train(self) -> dict:
+        try:
+            from ultralytics import YOLO
+        except ImportError as exc:
+            raise RuntimeError(
+                "未安装训练依赖 ultralytics。请在当前环境执行：pip install ultralytics"
+            ) from exc
+
+        from edgeai_studio.gpu_env import probe_gpu_env
+
+        env = probe_gpu_env()
+        # 产品硬性：只 GPU 训练，禁止 CPU 降级
+        if not env.cuda_available:
+            raise RuntimeError(f"{env.title}。{env.detail}")
+
+        weights = resolve_weights(self._req.pretrained)
+        project = Path(self._req.project_dir)
+        project.mkdir(parents=True, exist_ok=True)
+
+        # 界面可改 device；无 CUDA 已在上方拦截。非 "cpu" 时优先用请求值
+        device = self._req.device if self._req.device.lower() != "cpu" else "0"
+        device_label = env.train_device
+        slow_reason = (
+            f"{env.title}：{env.detail}" if env.status == "warn" else ""
+        )
+
+        self._emit_progress(
+            epoch=0,
+            total=self._req.epochs,
+            device=device_label,
+            status="starting",
+            slow_reason=slow_reason,
+        )
+
+        model = YOLO(weights)
+        worker = self
+
+        def on_train_epoch_end(trainer) -> None:
+            epoch = int(trainer.epoch) + 1
+            total = int(trainer.epochs)
+            box_loss = None
+            try:
+                loss_items = trainer.loss_items
+                if loss_items is not None and len(loss_items) > 0:
+                    box_loss = float(loss_items[0])
+            except Exception:
+                box_loss = None
+            worker._emit_progress(
+                epoch=epoch,
+                total=total,
+                box_loss=box_loss,
+                device=device_label,
+                status="running",
+                slow_reason=slow_reason,
+            )
+
+        def on_fit_epoch_end(trainer) -> None:
+            metrics = getattr(trainer, "metrics", None) or {}
+            map50 = _metric(metrics, ("metrics/mAP50(B)", "metrics/mAP50"))
+            recall = _metric(
+                metrics, ("metrics/recall(B)", "metrics/recall")
+            )
+            box_loss = None
+            try:
+                loss_items = trainer.loss_items
+                if loss_items is not None and len(loss_items) > 0:
+                    box_loss = float(loss_items[0])
+            except Exception:
+                box_loss = None
+            epoch = int(trainer.epoch) + 1
+            total = int(trainer.epochs)
+            worker._emit_progress(
+                epoch=epoch,
+                total=total,
+                map50=map50,
+                box_loss=box_loss,
+                recall=recall,
+                device=device_label,
+                status="running",
+                slow_reason=slow_reason,
+            )
+
+        model.add_callback("on_train_epoch_end", on_train_epoch_end)
+        model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
+
+        train_kwargs = {
+            "data": self._req.data_yaml,
+            "epochs": self._req.epochs,
+            "batch": self._req.batch,
+            "imgsz": self._req.imgsz,
+            "project": str(project),
+            "name": self._req.run_name,
+            "exist_ok": True,
+            "plots": False,
+            "verbose": False,
+            "device": device,
+            "workers": self._req.workers,
+            "seed": self._req.seed,
+        }
+        train_kwargs.update(self._req.advanced or {})
+        results = model.train(**train_kwargs)
+
+        save_dir = Path(str(results.save_dir))
+        best_pt = save_dir / "weights" / "best.pt"
+        last_pt = save_dir / "weights" / "last.pt"
+        weights_path = best_pt if best_pt.is_file() else last_pt
+        if not weights_path.is_file():
+            raise RuntimeError(f"训练结束但未找到权重：{save_dir / 'weights'}")
+
+        onnx_path = None
+        if self._req.export_onnx:
+            try:
+                export_model = YOLO(str(weights_path))
+                out = export_model.export(
+                    format="onnx", imgsz=self._req.imgsz, simplify=True
+                )
+                onnx_cand = Path(str(out))
+                if onnx_cand.is_file():
+                    onnx_path = str(onnx_cand)
+            except Exception as exc:  # noqa: BLE001
+                onnx_path = None
+                _ = exc
+
+        final_metrics = getattr(results, "results_dict", None) or {}
+        map50 = _metric(final_metrics, ("metrics/mAP50(B)", "metrics/mAP50"))
+        recall = _metric(
+            final_metrics, ("metrics/recall(B)", "metrics/recall")
+        )
+        box_loss = _metric(
+            final_metrics, ("train/box_loss", "val/box_loss")
+        )
+
+        elapsed = max(0.0, time.time() - self._t0)
+        result = {
+            "status": "done",
+            "epoch": self._req.epochs,
+            "total": self._req.epochs,
+            "map50": map50,
+            "box_loss": box_loss,
+            "recall": recall,
+            "device": device_label,
+            "elapsed_sec": round(elapsed, 1),
+            "run_name": self._req.run_name,
+            "display_name": self._req.display_name,
+            "best_pt": str(weights_path),
+            "onnx": onnx_path,
+            "save_dir": str(save_dir),
+            "params": {
+                "epochs": self._req.epochs,
+                "batch": self._req.batch,
+                "imgsz": self._req.imgsz,
+                "device": device,
+                "seed": self._req.seed,
+                "workers": self._req.workers,
+                "pretrained": self._req.pretrained,
+                **(self._req.advanced or {}),
+            },
+        }
+        if slow_reason:
+            result["slow_reason"] = slow_reason
+        return result
+
+
+def _friendly_train_error(exc: BaseException) -> str:
+    """把常见训练失败译成用户可读原因。"""
+    raw = str(exc) or exc.__class__.__name__
+    low = raw.lower()
+    if "ultralytics" in low and (
+        "no module" in low or isinstance(exc, ImportError)
+    ):
+        return (
+            "训练失败：未安装 ultralytics。"
+            "请使用完整安装包，或在当前环境执行 pip install ultralytics。"
+        )
+    if "cuda" in low and (
+        "out of memory" in low or "oom" in low or "cudnn" in low
+    ):
+        return (
+            "训练失败：显存不足或 CUDA 异常。可降低批大小(batch)或输入边长(imgsz)后重试。"
+            f"详情：{raw}"
+        )
+    if "no labels found" in low:
+        return (
+            "训练失败：找不到与图片配对的标签。"
+            "请确认 data.yaml 指向含真实 images/ 与 labels/ 的目录"
+            "（不要用解析后变成 frame 的联接路径；可改选 yolo_train\\data.yaml）。"
+            f"详情：{raw}"
+        )
+    if "data.yaml" in low or "dataset" in low or "images" in low:
+        return f"训练失败：数据集无法读取。请检查 data.yaml 与 images/labels。详情：{raw}"
+    if "yolov8" in low or "yolov10" in low or "download" in low or "urlopen" in low or "offline" in low:
+        return (
+            "训练失败：缺少预训练权重或无法下载。"
+            "断网环境请把权重预置到 userdata/pretrained/。"
+            f"详情：{raw}"
+        )
+    return f"训练失败：{raw}"
+
+
+def _metric(metrics: dict, keys: tuple[str, ...]) -> float | None:
+    for key in keys:
+        if key in metrics and metrics[key] is not None:
+            try:
+                return float(metrics[key])
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def _self_check() -> None:
+    assert resolve_weights("yolov8n.pt").endswith("yolov8n.pt") or Path(
+        resolve_weights("yolov8n.pt")
+    ).name == "yolov8n.pt"
+    assert resolve_weights("yolov10n.yaml").endswith(".yaml")
+    # 用自身文件冒充 yaml 路径仅测解析
+    req = parse_train_request(
+        {
+            "data_yaml": __file__,
+            "epochs": 2,
+            "batch": 8,
+            "imgsz": 640,
+            "device": "0",
+            "seed": 42,
+            "workers": 0,
+            "pretrained": "yolov8n.pt",
+            "optimizer": "auto",
+            "display_name": "demo",
+        },
+        Path("."),
+    )
+    assert req.batch == 8 and req.imgsz == 640 and req.seed == 42
+    assert "lr0" not in req.advanced
+    req2 = parse_train_request(
+        {
+            "data_yaml": __file__,
+            "epochs": 5,
+            "batch": 2,
+            "imgsz": 640,
+            "pretrained": "yolov8n.pt",
+            "optimizer": "AdamW",
+            "lr0": 0.001,
+            "momentum": 0.9,
+        },
+        Path("."),
+    )
+    assert req2.advanced.get("optimizer") == "AdamW"
+    assert req2.advanced.get("lr0") == 0.001
+    try:
+        parse_train_request(
+            {
+                "data_yaml": __file__,
+                "epochs": 1,
+                "batch": 1,
+                "imgsz": 100,  # 非 32 倍数
+                "pretrained": "yolov8n.pt",
+            },
+            Path("."),
+        )
+        raise AssertionError("应拒绝非 32 倍数 imgsz")
+    except ValueError:
+        pass
+
+
+if __name__ == "__main__":
+    _self_check()
+    print("train_runner self-check OK")
