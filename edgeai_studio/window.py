@@ -1258,12 +1258,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def _on_export_yolo_ok(self, result: dict):
         dataset = (result or {}).get("dataset") or {}
-        if dataset.get("data_yaml"):
-            payload = json.dumps(dataset, ensure_ascii=False)
-            self.view.page().runJavaScript(
-                "if (typeof onTrainDatasetPicked==='function') "
-                f"onTrainDatasetPicked({payload});"
-            )
+        # 数据集绑定放进同一回调，避免与 onTrainDatasetPicked 竞态
         self._call_js(
             "onExportYoloResult",
             {
@@ -1273,6 +1268,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 "root": (result or {}).get("root") or "",
                 "image_count": (result or {}).get("image_count") or 0,
                 "label_count": (result or {}).get("label_count") or 0,
+                "dataset": dataset,
+                "auto_train": bool((result or {}).get("auto_train")),
             },
         )
 
@@ -1397,20 +1394,32 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self._on_train_request_json,
         )
 
-    def _on_train_request_json(self, raw: str | None):
-        if not raw or raw == "null":
+    def _on_train_request_json(self, raw):
+        payload = None
+        if isinstance(raw, dict):
+            payload = raw
+        elif isinstance(raw, str):
+            text = raw.strip()
+            if not text or text == "null":
+                payload = None
+            else:
+                try:
+                    payload = json.loads(text)
+                except json.JSONDecodeError:
+                    self._call_js("onTrainFailed", {"message": "训练参数解析失败"})
+                    return
+        elif raw is None:
+            payload = None
+        else:
             self._call_js(
-                "onTrainFailed", {"message": "请先选择训练数据集（data.yaml）"}
+                "onTrainFailed",
+                {"message": f"训练参数类型异常：{type(raw).__name__}"},
             )
-            return
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            self._call_js("onTrainFailed", {"message": "训练参数解析失败"})
             return
         if not payload or not payload.get("data_yaml"):
             self._call_js(
-                "onTrainFailed", {"message": "请先选择训练数据集（data.yaml）"}
+                "onTrainFailed",
+                {"message": "请先选择或导出训练数据集（data.yaml）"},
             )
             return
         env = probe_gpu_env()

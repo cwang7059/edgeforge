@@ -566,10 +566,10 @@
             <div>
               <div class="train-section-label">数据集</div>
               <div class="flex gap-2">
-                <div id="trainDatasetPath" class="theme-subpanel flex-1 min-w-0 truncate bg-[#0B0F17] border border-slate-700/80 rounded-xl px-3 py-2.5 text-slate-500 font-mono text-[11px]" title="">未选择 · 标注页导出后自动绑定</div>
+                <div id="trainDatasetPath" class="theme-subpanel flex-1 min-w-0 truncate bg-[#0B0F17] border border-slate-700/80 rounded-xl px-3 py-2.5 text-slate-500 font-mono text-[11px]" title="">未选择 · 标注完成后可直接启动训练</div>
                 <button type="button" onclick="pickTrainDataset()" class="shrink-0 px-3.5 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-100 transition text-[12px]">浏览</button>
               </div>
-              <div id="trainDatasetMeta" class="text-[11px] text-slate-500 theme-text-muted mt-2 leading-relaxed">标注页「导出 → YOLO 训练工程」会自动填入；也可手动选择 data.yaml</div>
+              <div id="trainDatasetMeta" class="text-[11px] text-slate-500 theme-text-muted mt-2 leading-relaxed">有标注样本时点「启动训练」会自动打包；也可手动选择已有 data.yaml</div>
               <label class="flex items-center text-[12px] text-slate-300 cursor-pointer leading-snug mt-3 px-3 py-2 rounded-xl border border-slate-800 bg-[#0B0F17]/50">
                 <input id="trainPassOnly" type="checkbox" checked>
                 <span>仅使用 <span class="text-amber-300 font-medium">质检合格</span> 样本</span>
@@ -1020,7 +1020,7 @@
     <div id="annotateFooterHints" class="hidden"><span>R:画框</span><span>P:多边形</span><span>L:折线</span><span>M:AI预标</span><span>C:复制上帧</span><span>Space:播放</span><span>A/D:切帧</span></div>
   </footer>
 
-  <div id="toast" class="hidden fixed bottom-10 left-1/2 -translate-x-1/2 bg-slate-800 border border-blue-500/40 text-white px-4 py-2 rounded-lg shadow-2xl z-50 text-xs"></div>
+  <div id="toast" class="hidden fixed bottom-12 left-1/2 -translate-x-1/2 bg-slate-800 border border-blue-500/40 text-white px-4 py-2.5 rounded-lg shadow-2xl z-[80] text-[12px] max-w-[min(90vw,28rem)] text-center"></div>
 
   <!-- 导入加载进度（阻塞交互，风格对齐训练进度） -->
   <div id="importProgressModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
@@ -1063,13 +1063,16 @@
     let _studioBridgeFrame = null;
     function studioBridge(url) {
       // 复用隐藏 iframe，避免 location.href / 反复增删节点导致闪烁
+      // 加时间戳：同一 studio:// 命令连续点击也能再次触发导航
       if (!_studioBridgeFrame) {
         _studioBridgeFrame = document.createElement('iframe');
         _studioBridgeFrame.setAttribute('aria-hidden', 'true');
         _studioBridgeFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px';
         document.body.appendChild(_studioBridgeFrame);
       }
-      _studioBridgeFrame.src = url;
+      const u = String(url || '');
+      const sep = u.includes('?') ? '&' : '?';
+      _studioBridgeFrame.src = u + sep + '_ts=' + Date.now();
     }
     function studioImportImages() {
       const mode = document.getElementById('importMode')?.value || 'replace';
@@ -2192,8 +2195,10 @@
       return list;
     }
 
+    let _exportScopeOverride = null; // 训练页一键开训时临时覆盖导出范围
+
     function getSavePayload() {
-      const scope = document.getElementById('exportScope')?.value || 'labeled';
+      const scope = _exportScopeOverride || document.getElementById('exportScope')?.value || 'labeled';
       return {
         frames: framesForScope(scope).map(f => ({
           path: f.path,
@@ -2203,6 +2208,26 @@
           vlmText: f.vlmText || ''
         }))
       };
+    }
+
+    function countTrainableFrames() {
+      const passOnly = !!(document.getElementById('trainPassOnly') || {}).checked;
+      const passList = framesForScope('pass');
+      const labeledList = framesForScope('labeled');
+      if (passOnly && passList.length) {
+        return { scope: 'pass', list: passList, note: '' };
+      }
+      if (passOnly && !passList.length && labeledList.length) {
+        return {
+          scope: 'labeled',
+          list: labeledList,
+          note: '当前无「质检合格」样本，将使用已标注样本生成训练数据',
+        };
+      }
+      if (labeledList.length) {
+        return { scope: 'labeled', list: labeledList, note: '' };
+      }
+      return { scope: 'labeled', list: [], note: '' };
     }
 
     let _savingLabels = false;
@@ -2234,6 +2259,7 @@
     }
 
     let _exportingYolo = false;
+    let _pendingStartTrainAfterExport = false;
     function executeRealExport() {
       const fmt = document.getElementById('exportFormat').value;
       const scope = document.getElementById('exportScope').value;
@@ -2262,14 +2288,37 @@
 
     function onExportYoloResult(info) {
       _exportingYolo = false;
+      _exportScopeOverride = null;
+      const shouldStart = _pendingStartTrainAfterExport;
+      _pendingStartTrainAfterExport = false;
       if (!info) return;
       if (!info.ok) {
         showToast(info.message || 'YOLO 导出失败');
+        if (shouldStart) {
+          _showSlowReason(info.message || '从标注生成训练数据失败，请检查是否有矩形/多边形框。');
+        }
         return;
       }
+      // 优先用同一次回调里的 dataset，避免竞态
+      if (info.dataset && info.dataset.data_yaml) {
+        onTrainDatasetPicked(info.dataset);
+      } else if (info.data_yaml) {
+        onTrainDatasetPicked({
+          data_yaml: info.data_yaml,
+          display_name: info.root || 'yolo_export',
+          image_count: info.image_count || 0,
+          label_count: info.label_count || 0,
+          class_names: [],
+        });
+      }
       closeModal('exportModal');
+      if (shouldStart) {
+        showToast('训练数据已就绪，正在启动训练…');
+        if (typeof switchPage === 'function') switchPage('train');
+        setTimeout(() => startTraining(), 80);
+        return;
+      }
       showToast(info.message || 'YOLO 导出完成，已绑定训练数据集');
-      // 训练页已由壳侧 onTrainDatasetPicked 刷新；切到训练页方便开训
       if (typeof switchPage === 'function') switchPage('train');
     }
     function renderDatasetGrid() {
@@ -2518,7 +2567,7 @@
 
     function refreshGpuEnv() {
       if (location.protocol === 'file:') {
-        location.href = 'studio://gpu-status';
+        studioBridge('studio://gpu-status');
         return;
       }
       document.getElementById('trainGpuTitle').textContent = '请在桌面壳中检测显卡';
@@ -2793,12 +2842,28 @@
         }
       }
       if (!_trainBusy) {
-        const btn = document.getElementById('trainBtn');
-        const block = info.status === 'unsupported' || _fixTrainEnvBusy;
-        btn.disabled = block;
-        btn.classList.toggle('opacity-60', block);
-        btn.classList.toggle('cursor-not-allowed', block);
+        _syncTrainBtnEnabled();
       }
+    }
+
+    function _syncTrainBtnEnabled() {
+      const btn = document.getElementById('trainBtn');
+      if (!btn) return;
+      // 训练中才硬禁用；环境未就绪时仍可点，由 startTraining 给出明确提示
+      const hardBlock = !!_trainBusy;
+      const softBlock = !_trainBusy && (
+        (trainGpuEnv && trainGpuEnv.status === 'unsupported') || !!_fixTrainEnvBusy
+      );
+      btn.disabled = hardBlock;
+      btn.classList.toggle('opacity-60', hardBlock || softBlock);
+      btn.classList.toggle('cursor-not-allowed', hardBlock || softBlock);
+      btn.title = hardBlock
+        ? '训练进行中'
+        : (_fixTrainEnvBusy
+          ? '正在安装训练环境'
+          : (trainGpuEnv && trainGpuEnv.status === 'unsupported'
+            ? '训练环境未就绪，点击查看提示'
+            : '启动训练'));
     }
 
     function _showSlowReason(text) {
@@ -2808,10 +2873,18 @@
       slow.textContent = text;
     }
 
+    function _flashTrainDatasetNeed() {
+      const pathEl = document.getElementById('trainDatasetPath');
+      if (!pathEl) return;
+      pathEl.classList.add('border-amber-400', 'ring-2', 'ring-amber-400/30');
+      setTimeout(() => {
+        pathEl.classList.remove('border-amber-400', 'ring-2', 'ring-amber-400/30');
+      }, 2200);
+    }
+
     function pickTrainDataset() {
-      // 桌面壳：studio:// 由 PyQt 拦截并弹系统文件框；纯浏览器打开时给提示
       if (location.protocol === 'file:') {
-        location.href = 'studio://pick-train-dataset';
+        studioBridge('studio://pick-train-dataset');
         return;
       }
       showToast('请在桌面壳（edgeai-studio）中选择 data.yaml');
@@ -2925,30 +2998,53 @@
     }
     function _setTrainBusy(busy) {
       _trainBusy = !!busy;
-      const btn = document.getElementById('trainBtn');
-      btn.disabled = _trainBusy;
-      btn.classList.toggle('opacity-60', _trainBusy);
-      btn.classList.toggle('cursor-not-allowed', _trainBusy);
+      _syncTrainBtnEnabled();
     }
 
     function startTraining() {
-      if (_trainBusy) return;
+      if (_trainBusy) {
+        showToast('训练进行中，请稍候…');
+        return;
+      }
+      if (_fixTrainEnvBusy) {
+        showToast('正在安装训练环境，请稍候完成后再开训');
+        return;
+      }
+      if (_exportingYolo) {
+        showToast('正在从标注生成训练数据，请稍候…');
+        return;
+      }
       if (!trainDataset || !trainDataset.data_yaml) {
-        showToast('请先选择训练数据集（data.yaml）');
+        // 标注完成后可直接开训：自动导出 YOLO 并绑定
+        const ready = countTrainableFrames();
+        if (ready.list.length && location.protocol === 'file:') {
+          _pendingStartTrainAfterExport = true;
+          _exportScopeOverride = ready.scope;
+          _exportingYolo = true;
+          if (ready.note) showToast(ready.note);
+          else showToast(`正在从当前标注生成训练数据（${ready.list.length} 张）…`);
+          _showSlowReason('标注完成后可直接开训：正在打包 YOLO 工程并自动启动…');
+          studioBridge('studio://export-yolo');
+          return;
+        }
+        showToast('请先在标注页完成标注，或选择已有 data.yaml');
+        _flashTrainDatasetNeed();
+        _showSlowReason('未找到可训练样本：请先导入并标注图像（矩形/多边形），或点「浏览」选择已有 YOLO 工程。');
         pickTrainDataset();
         return;
       }
       if (trainGpuEnv && trainGpuEnv.status === 'unsupported') {
         const why = trainGpuEnv.detail || '当前无法使用 GPU';
         _showSlowReason('已禁止开训（仅支持 GPU）：' + why);
-        showToast('无法 GPU 训练，已禁止开训');
+        showToast('训练环境未就绪，无法开训');
         return;
       }
       if (trainGpuEnv && trainGpuEnv.status === 'warn') {
         _showSlowReason(trainGpuEnv.detail || '');
       }
       if (location.protocol === 'file:') {
-        location.href = 'studio://start-train';
+        showToast('正在启动训练…');
+        studioBridge('studio://start-train');
         return;
       }
       showToast('请在桌面壳（edgeai-studio）中启动训练');
@@ -3027,7 +3123,7 @@
       if (!dir) return showToast('尚无训练产物目录');
       // 不要把 Windows 路径塞进 studio://?path=（WebEngine 易崩）；目录由壳缓存
       if (location.protocol === 'file:') {
-        location.href = 'studio://open-train-dir';
+        studioBridge('studio://open-train-dir');
         return;
       }
       showToast(dir);
