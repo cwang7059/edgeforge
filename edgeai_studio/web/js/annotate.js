@@ -718,18 +718,19 @@ function prevImage() { if (currentIndex > 0) selectFrame(currentIndex - 1); }
 function nextImage() { if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1); }
 function setStatus(s) {
   if (!frames.length) return;
-  const next = (s === 'pass' || s === 'reject') ? s : 'pending';
-  frames[currentIndex].status = next;
+  // 质检只有合格/不合格两个动作；未验收是默认态，不提供主动撤回
+  if (s !== 'pass' && s !== 'reject') return;
+  frames[currentIndex].status = s;
   renderThumbs();
-  const tip = next === 'pass' ? '已标记：合格' : next === 'reject' ? '已标记：不合格' : '已标记：未验收';
-  showToast(tip);
+  showToast(s === 'pass' ? '已标记：合格' : '已标记：不合格');
+  if (currentIndex < frames.length - 1) nextImage();
 }
 function syncStatusButtons() {
   const s = frames[currentIndex]?.status || 'pending';
-  const pending = document.getElementById('status-pending');
+  const hint = document.getElementById('status-pending-hint');
   const pass = document.getElementById('status-pass');
   const reject = document.getElementById('status-reject');
-  if (pending) pending.className = `px-2 py-1 rounded-md ${s === 'pending' ? 'bg-slate-700 text-white font-medium' : 'text-slate-400 hover:text-white'}`;
+  if (hint) hint.classList.toggle('hidden', s !== 'pending');
   if (pass) pass.className = `px-2 py-1 rounded-md ${s === 'pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-emerald-400'}`;
   if (reject) reject.className = `px-2 py-1 rounded-md ${s === 'reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-rose-400'}`;
 }
