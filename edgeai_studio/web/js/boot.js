@@ -38,7 +38,6 @@ document.getElementById('canvasViewport').addEventListener('wheel', (e) => { e.p
     window.addEventListener('resize', schedule);
   }
 })();
-renderColorPalette();
 setTool('draw');
 selectFrame(0);
 renderDatasetGrid();

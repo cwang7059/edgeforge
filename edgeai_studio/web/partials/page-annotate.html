@@ -1,40 +1,18 @@
   <!-- ================= 页面 2：智能标注与质检 ================= -->
   <section id="page-annotate" class="hidden flex-1 flex-col overflow-hidden">
-    <!-- 二级作业条 -->
+    <!-- 二级作业条：左翻页/复制 · 右质检；视图操作贴近画布与帧列 -->
     <div class="theme-subpanel h-11 bg-[#151C2C] border-b border-slate-800 px-4 flex items-center justify-between shrink-0 relative z-20">
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
         <div class="theme-panel flex items-center bg-[#0B0F17] rounded-md border border-slate-800 p-0.5">
           <button onclick="prevImage()" class="p-1 hover:bg-slate-700/40 rounded" title="上一张 (A)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 19l-7-7 7-7"/></svg></button>
           <button onclick="togglePlaySequence()" id="playSeqBtn" class="px-2 py-0.5 hover:bg-slate-700/40 rounded text-blue-400 font-medium" title="连续浏览样本 (Space)">▶ 播放</button>
           <span id="pageIndicator" class="px-2 font-mono">0 / 0</span>
           <button onclick="nextImage()" class="p-1 hover:bg-slate-700/40 rounded" title="下一张 (D)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
         </div>
-
         <button onclick="copyPrevFrameBoxes()" class="theme-panel px-2.5 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 transition" title="复制上一张的框 (C)">
           📋 复制上一张框 (C)
         </button>
-      </div>
-
-      <div class="flex items-center gap-2 relative">
-        <button onclick="toggleAllBoxes()" id="hideBoxesBtn" class="theme-panel px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">👁 隐框 (H)</button>
-        <button onclick="toggleEnhancePanel()" class="theme-panel px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">☀ 增强</button>
-        <button onclick="toggleDockSide()" id="dockToggleBtn" class="theme-panel hidden md:flex px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">帧列：左侧 ⇄</button>
-        <button onclick="toggleFilmstrip()" id="collapseThumbBtn" class="theme-panel px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 transition">收起</button>
-
-        <div id="enhancePanel" class="theme-panel hidden absolute top-10 left-0 w-72 bg-[#1E293B] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
-          <div class="flex items-center justify-between border-b border-slate-700 pb-2">
-            <span class="font-medium">画布视觉增强</span>
-            <button onclick="resetEnhance()" class="text-[11px] text-blue-400 hover:underline">重置</button>
-          </div>
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2"><span class="w-14">亮度</span><input id="brightSlider" type="range" min="0.5" max="2.5" step="0.05" value="1.0" class="flex-1 h-1.5" oninput="applyFilters()"><span id="brightVal" class="font-mono w-9 text-right">1.00</span></div>
-            <div class="flex items-center justify-between gap-2"><span class="w-14">对比度</span><input id="contrastSlider" type="range" min="0.5" max="2.5" step="0.05" value="1.0" class="flex-1 h-1.5" oninput="applyFilters()"><span id="contrastVal" class="font-mono w-9 text-right">1.00</span></div>
-            <div class="flex items-center justify-between gap-2"><span class="w-14">框透明</span><input id="opacitySlider" type="range" min="0" max="1" step="0.1" value="0.22" class="flex-1 h-1.5" oninput="applyFilters()"><span id="opacityVal" class="font-mono w-9 text-right">22%</span></div>
-            <label class="flex items-center justify-between pt-1 cursor-pointer"><span>夜视高对比增强 (CLAHE)</span><input id="claheToggle" type="checkbox" onchange="applyFilters()"></label>
-            <label class="flex items-center justify-between cursor-pointer"><span>热成像伪彩映射</span><input id="thermalToggle" type="checkbox" onchange="applyFilters()"></label>
-            <label class="flex items-center justify-between cursor-pointer"><span>显示辅助网格</span><input id="gridToggle" type="checkbox" onchange="toggleGrid()"></label>
-          </div>
-        </div>
+        <button type="button" id="expandFilmstripBtn" onclick="toggleFilmstrip()" class="hidden theme-panel px-2 py-1 rounded-md bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white transition" title="展开帧序列">展开帧列</button>
       </div>
 
       <div id="qcStatusGroup" class="theme-panel relative z-30 flex items-center gap-0.5 bg-[#0B0F17] p-0.5 rounded-lg border border-slate-800 shrink-0">
@@ -75,10 +53,7 @@
         </button>
         <button onclick="copyPrevFrameBoxes()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-indigo-400 flex items-center justify-center" title="复制上一帧框 (C)">📋</button>
         <div class="w-6 h-px bg-slate-700 my-0.5"></div>
-        <div class="flex flex-col gap-1 items-center" title="当前标签颜色">
-          <button type="button" id="activeColorPicker" onclick="pickActiveLabelColor()" class="w-7 h-7 rounded cursor-pointer border border-slate-600 shrink-0" style="background:#6366f1" title="当前标签颜色"></button>
-          <div id="colorPalette" class="flex flex-col gap-1"></div>
-        </div>
+        <button type="button" id="activeColorPicker" onclick="pickActiveLabelColor()" class="w-7 h-7 rounded cursor-pointer border border-slate-600 shrink-0" style="background:#6366f1" title="当前标签颜色（与标签库强绑定）"></button>
         <div class="w-6 h-px bg-slate-700 my-0.5"></div>
         <button onclick="undoAction()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-slate-400 flex items-center justify-center" title="撤销 (Ctrl+Z)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 10h10a5 5 0 015 5v2M3 10l6-6m-6 6l6 6"/></svg></button>
         <button onclick="deleteSelectedBox()" class="w-8 h-8 rounded-lg hover:bg-rose-500/20 text-rose-400 flex items-center justify-center" title="删框 (Del)"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
@@ -106,12 +81,29 @@
           </div>
         </div>
 
-        <div class="theme-panel absolute bottom-4 left-1/2 -translate-x-1/2 bg-[#111827]/90 backdrop-blur border border-slate-700/80 rounded-full px-3 py-1 flex items-center gap-3 shadow-xl z-10">
-          <button onclick="changeZoom(-0.15)" class="hover:text-blue-400 px-1 font-bold">－</button>
+        <div class="theme-panel absolute bottom-4 left-1/2 -translate-x-1/2 bg-[#111827]/90 backdrop-blur border border-slate-700/80 rounded-full px-3 py-1 flex items-center gap-2.5 shadow-xl z-10">
+          <button onclick="changeZoom(-0.15)" class="hover:text-blue-400 px-1 font-bold" title="缩小">－</button>
           <span id="zoomLabel" class="font-mono text-[11px] w-10 text-center">100%</span>
-          <button onclick="changeZoom(0.15)" class="hover:text-blue-400 px-1 font-bold">＋</button>
+          <button onclick="changeZoom(0.15)" class="hover:text-blue-400 px-1 font-bold" title="放大">＋</button>
           <div class="h-3 w-px bg-slate-700"></div>
-          <button onclick="resetZoom()" class="hover:text-blue-400 text-[11px]">适应画布</button>
+          <button onclick="resetZoom()" class="hover:text-blue-400 text-[11px] px-1">适应</button>
+          <div class="h-3 w-px bg-slate-700"></div>
+          <button type="button" onclick="toggleAllBoxes()" id="hideBoxesBtn" class="hover:text-blue-400 text-[11px] px-1.5" title="隐藏/显示标注框 (H)">👁 隐框</button>
+          <button type="button" onclick="toggleEnhancePanel()" id="enhanceToggleBtn" class="hover:text-blue-400 text-[11px] px-1.5" title="画布视觉增强">☀ 增强</button>
+          <div id="enhancePanel" class="theme-panel hidden absolute bottom-10 left-1/2 -translate-x-1/2 w-72 bg-[#1E293B] border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
+            <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+              <span class="font-medium text-[13px]">画布视觉增强</span>
+              <button type="button" onclick="resetEnhance()" class="text-[11px] text-blue-400 hover:underline">重置</button>
+            </div>
+            <div class="space-y-2.5 text-[12px]">
+              <div class="flex items-center justify-between gap-2"><span class="w-14 shrink-0">亮度</span><input id="brightSlider" type="range" min="0.5" max="2.5" step="0.05" value="1.0" class="flex-1 h-1.5" oninput="applyFilters()"><span id="brightVal" class="font-mono w-9 text-right">1.00</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="w-14 shrink-0">对比度</span><input id="contrastSlider" type="range" min="0.5" max="2.5" step="0.05" value="1.0" class="flex-1 h-1.5" oninput="applyFilters()"><span id="contrastVal" class="font-mono w-9 text-right">1.00</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="w-14 shrink-0">框透明</span><input id="opacitySlider" type="range" min="0" max="1" step="0.1" value="0.22" class="flex-1 h-1.5" oninput="applyFilters()"><span id="opacityVal" class="font-mono w-9 text-right">22%</span></div>
+              <label class="flex items-center justify-between pt-1 cursor-pointer gap-2"><span>夜视高对比增强 (CLAHE)</span><input id="claheToggle" type="checkbox" onchange="applyFilters()"></label>
+              <label class="flex items-center justify-between cursor-pointer gap-2"><span>热成像伪彩映射</span><input id="thermalToggle" type="checkbox" onchange="applyFilters()"></label>
+              <label class="flex items-center justify-between cursor-pointer gap-2"><span>显示辅助网格</span><input id="gridToggle" type="checkbox" onchange="toggleGrid()"></label>
+            </div>
+          </div>
         </div>
       </main>
 
@@ -119,7 +111,14 @@
       <section id="filmstripPanel" class="theme-subpanel order-2 bg-[#0F1623] border-x border-slate-800 flex flex-col shrink-0">
         <div id="annotateGutterFilm" class="annotate-gutter" role="separator" aria-orientation="vertical" aria-label="拖拽调整帧列宽度" title="拖拽调整宽度"></div>
         <div class="p-2 border-b border-slate-800 space-y-2">
-          <div class="flex items-center justify-between text-[11px]"><span class="font-medium">帧序列</span><span id="progressText" class="text-emerald-400 font-mono">0/0</span></div>
+          <div class="flex items-center justify-between gap-1 text-[11px]">
+            <span class="font-medium shrink-0">帧序列</span>
+            <span id="progressText" class="text-emerald-400 font-mono shrink-0">0/0</span>
+            <div class="flex items-center gap-0.5 ml-auto">
+              <button type="button" onclick="toggleDockSide()" id="dockToggleBtn" class="hidden md:inline-flex px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-white hover:border-slate-500 transition" title="切换帧列左右位置">⇄</button>
+              <button type="button" onclick="toggleFilmstrip()" id="collapseThumbBtn" class="px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-white hover:border-slate-500 transition" title="收起帧列">收起</button>
+            </div>
+          </div>
           <div class="w-full h-1 bg-slate-700 rounded-full overflow-hidden"><div id="progressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div></div>
           <div id="qcStatusStat" class="text-[10px] text-slate-500 leading-relaxed">合格 0 · 不合格 0 · 未验收 0</div>
           <div class="grid grid-cols-4 gap-0.5 bg-black/20 p-0.5 rounded border border-slate-700/60 text-[10px]">

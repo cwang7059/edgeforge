@@ -78,7 +78,12 @@ function setTool(tool) {
   document.getElementById('polyHint').classList.toggle('hidden', tool !== 'polygon' && tool !== 'polyline');
 }
 
-function toggleAllBoxes() { hideAllBoxes = !hideAllBoxes; document.getElementById('hideBoxesBtn').textContent = hideAllBoxes ? '👁 显框 (H)' : '👁 隐框 (H)'; renderBoxes(); }
+function toggleAllBoxes() {
+  hideAllBoxes = !hideAllBoxes;
+  const btn = document.getElementById('hideBoxesBtn');
+  if (btn) btn.textContent = hideAllBoxes ? '👁 显框' : '👁 隐框';
+  renderBoxes();
+}
 function changeZoom(d) {
   zoomLevel = Math.min(3, Math.max(0.35, zoomLevel + d));
   document.getElementById('canvasStage').style.transform = `scale(${zoomLevel})`;
@@ -243,9 +248,7 @@ function setLabelColor(idx, color) {
 }
 
 function renderColorPalette() {
-  document.getElementById('colorPalette').innerHTML = palette.map(c =>
-    `<button type="button" onclick="setActiveLabelColor('${c}')" class="w-4 h-4 rounded-sm border border-slate-600 hover:scale-110 transition" style="background:${c}" title="${c}"></button>`
-  ).join('');
+  // 左侧色板已移除：颜色与标签强绑定，改色走标签库 / 当前色块弹窗
 }
 
 function cancelPolyDraft() {
@@ -1590,27 +1593,40 @@ function setFilter(flt) {
   renderThumbs();
 }
 function toggleDockSide() {
-  const p = document.getElementById('filmstripPanel'), btn = document.getElementById('dockToggleBtn');
+  const p = document.getElementById('filmstripPanel');
+  const btn = document.getElementById('dockToggleBtn');
+  if (!p) return;
   if (dockSide === 'left') {
     dockSide = 'right';
     p.classList.replace('order-2', 'order-4');
     p.classList.add('dock-right');
-    btn.textContent = '帧列：右侧 ⇄';
+    if (btn) btn.title = '帧列在右侧，点击移到左侧';
   } else {
     dockSide = 'left';
     p.classList.replace('order-4', 'order-2');
     p.classList.remove('dock-right');
-    btn.textContent = '帧列：左侧 ⇄';
+    if (btn) btn.title = '帧列在左侧，点击移到右侧';
   }
 }
 function toggleFilmstrip() {
   const panel = document.getElementById('filmstripPanel');
+  if (!panel) return;
   const hidden = panel.classList.toggle('hidden');
-  document.getElementById('collapseThumbBtn').textContent = hidden ? '展开' : '收起';
+  const collapseBtn = document.getElementById('collapseThumbBtn');
+  if (collapseBtn) collapseBtn.textContent = '收起';
+  const expandBtn = document.getElementById('expandFilmstripBtn');
+  if (expandBtn) expandBtn.classList.toggle('hidden', !hidden);
   const g = document.getElementById('annotateGutterFilm');
   if (g) g.classList.toggle('hidden', hidden);
+  if (typeof fitAnnotateCanvas === 'function') {
+    requestAnimationFrame(() => fitAnnotateCanvas());
+  }
 }
-function toggleEnhancePanel() { document.getElementById('enhancePanel').classList.toggle('hidden'); }
+function toggleEnhancePanel() {
+  const panel = document.getElementById('enhancePanel');
+  if (!panel) return;
+  panel.classList.toggle('hidden');
+}
 function applyFilters() {
   let b = Number(document.getElementById('brightSlider').value), c = Number(document.getElementById('contrastSlider').value);
   document.getElementById('brightVal').textContent = b.toFixed(2); document.getElementById('contrastVal').textContent = c.toFixed(2);
