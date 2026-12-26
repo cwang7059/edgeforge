@@ -17,6 +17,7 @@ from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_saf
 from edgeai_studio.gpu_env import probe_gpu_env
 from edgeai_studio.label_io import load_sidecar_for_image, save_frames_sidecars
 from edgeai_studio.train_dataset import inspect_train_dataset
+from edgeai_studio.train_env_bootstrap import plan_from_probe, run_bootstrap
 from edgeai_studio.train_runner import TrainWorker, parse_train_request
 from edgeai_studio.yolo_export import default_export_root, export_frames_yolo
 
@@ -65,6 +66,27 @@ class ExportYoloWorker(QThread):
         self.finished_ok.emit(result.to_js_dict())
 
 
+class FixTrainEnvWorker(QThread):
+    """Install missing train deps (ultralytics / CUDA torch) off the UI thread."""
+
+    progress = pyqtSignal(dict)
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def run(self) -> None:
+        def _cb(message: str, percent: int) -> None:
+            self.progress.emit(
+                {"message": message, "percent": int(percent), "busy": True}
+            )
+
+        try:
+            result = run_bootstrap(on_progress=_cb, repo_root=_REPO_ROOT)
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+            return
+        self.finished_ok.emit(result)
+
+
 class StudioWebPage(QWebEnginePage):
     def __init__(self, host: "StudioMainWindow"):
         super().__init__(host.view)
@@ -106,9 +128,11 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._train_worker: TrainWorker | None = None
         self._save_worker: SaveLabelsWorker | None = None
         self._export_yolo_worker: ExportYoloWorker | None = None
+        self._fix_train_env_worker: FixTrainEnvWorker | None = None
         self._ai_worker: AutoLabelWorker | None = None
         self._last_artifact_dir: str | None = None
         self._labeling_wrapper = None
+        self._auto_fix_train_env_done = False
 
         self.view = QWebEngineView(self)
         self.page = StudioWebPage(self)
@@ -278,6 +302,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self.start_ai_infer()
         elif cmd == "gpu-status":
             self.push_gpu_status()
+        elif cmd == "fix-train-env":
+            self.fix_train_env(auto=False)
         elif cmd in ("open-path", "open-train-dir"):
             self.open_train_artifact_dir()
         elif cmd == "reload":
@@ -528,11 +554,90 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def _on_prototype_loaded(self, ok: bool):
         if ok:
-            self.push_gpu_status()
+            # 启动时只探测，不自动下载体量大的 CUDA torch；进入训练页再自动修复
+            self.push_gpu_status(maybe_auto_fix=False)
 
-    def push_gpu_status(self):
+    def push_gpu_status(self, *, maybe_auto_fix: bool = True):
         info = probe_gpu_env()
-        self._call_js("onGpuEnv", info.to_js_dict())
+        payload = info.to_js_dict()
+        self._call_js("onGpuEnv", payload)
+        if (
+            maybe_auto_fix
+            and not self._auto_fix_train_env_done
+            and info.status == "unsupported"
+        ):
+            plan = plan_from_probe()
+            if plan.needed:
+                self._auto_fix_train_env_done = True
+                # 软件依赖缺失时默认自动搭建（硬件缺失不会进 plan.needed）
+                self.fix_train_env(auto=True)
+
+    def fix_train_env(self, *, auto: bool = False):
+        if (
+            self._fix_train_env_worker is not None
+            and self._fix_train_env_worker.isRunning()
+        ):
+            self._call_js(
+                "onFixTrainEnvProgress",
+                {"message": "正在安装训练环境，请稍候…", "percent": -1, "busy": True},
+            )
+            return
+        plan = plan_from_probe()
+        if not plan.needed:
+            self.push_gpu_status(maybe_auto_fix=False)
+            self._call_js(
+                "onFixTrainEnvResult",
+                {
+                    "ok": True,
+                    "message": "训练环境已就绪，无需安装",
+                    "auto": auto,
+                },
+            )
+            return
+        self._call_js(
+            "onFixTrainEnvProgress",
+            {
+                "message": ("自动安装" if auto else "开始安装") + f"：{plan.reason}",
+                "percent": 0,
+                "busy": True,
+                "auto": auto,
+            },
+        )
+        worker = FixTrainEnvWorker(parent=self)
+        worker.progress.connect(self._on_fix_train_env_progress)
+        worker.finished_ok.connect(self._on_fix_train_env_ok)
+        worker.failed.connect(self._on_fix_train_env_failed)
+        worker.finished.connect(self._on_fix_train_env_thread_finished)
+        self._fix_train_env_worker = worker
+        worker.start()
+
+    def _on_fix_train_env_progress(self, info: dict):
+        self._call_js("onFixTrainEnvProgress", info or {})
+
+    def _on_fix_train_env_ok(self, result: dict):
+        env = (result or {}).get("env")
+        if isinstance(env, dict):
+            self._call_js("onGpuEnv", env)
+        else:
+            self.push_gpu_status(maybe_auto_fix=False)
+        self._call_js(
+            "onFixTrainEnvResult",
+            {
+                "ok": bool((result or {}).get("ok")),
+                "message": (result or {}).get("message") or "安装结束",
+                "need_restart": bool((result or {}).get("need_restart")),
+            },
+        )
+
+    def _on_fix_train_env_failed(self, message: str):
+        self.push_gpu_status(maybe_auto_fix=False)
+        self._call_js(
+            "onFixTrainEnvResult",
+            {"ok": False, "message": f"自动安装失败：{message}"},
+        )
+
+    def _on_fix_train_env_thread_finished(self):
+        self._fix_train_env_worker = None
 
     def open_train_artifact_dir(self):
         path = self._last_artifact_dir

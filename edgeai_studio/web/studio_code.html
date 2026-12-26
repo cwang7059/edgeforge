@@ -387,14 +387,28 @@
         </button>
       </div>
 
-      <!-- 训练硬件：紧凑一行主信息，详情可折 -->
+      <!-- 训练环境检测：依赖 + GPU；缺失时自动/一键安装 -->
       <div id="trainGpuBanner" class="theme-panel border rounded-xl px-3 py-2 text-sm border-slate-700 bg-[#111827] shrink-0">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div class="font-medium text-[13px]" id="trainGpuTitle">正在检测训练显卡与驱动…</div>
+          <div class="font-medium text-[13px]" id="trainGpuTitle">正在检测训练环境…</div>
           <div id="trainGpuMeta" class="text-[11px] font-mono text-slate-500 theme-text-muted truncate"></div>
-          <button type="button" onclick="refreshGpuEnv()" class="text-[11px] text-blue-400 hover:text-blue-300 shrink-0 ml-auto">重新检测</button>
+          <div class="flex items-center gap-2 shrink-0 ml-auto">
+            <button type="button" id="fixTrainEnvBtn" onclick="fixTrainEnv()" class="hidden text-[11px] px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 hover:bg-amber-500/30">一键修复环境</button>
+            <button type="button" onclick="refreshGpuEnv()" class="text-[11px] text-blue-400 hover:text-blue-300">环境检测</button>
+          </div>
         </div>
-        <div id="trainGpuDetail" class="text-[11px] text-slate-400 theme-text-muted leading-relaxed mt-0.5">打开本页后由桌面壳探测 NVIDIA / CUDA / 驱动。</div>
+        <div id="trainGpuDetail" class="text-[11px] text-slate-400 theme-text-muted leading-relaxed mt-0.5">打开本页后检测 ultralytics / PyTorch / NVIDIA CUDA；软件缺失时会自动安装。</div>
+        <div id="trainEnvChecks" class="hidden flex flex-wrap gap-x-3 gap-y-1 text-[11px] mt-1.5 font-mono"></div>
+        <div id="trainFixProgressWrap" class="hidden mt-1.5 space-y-1">
+          <div class="flex justify-between text-[11px] gap-2">
+            <span id="trainFixProgressLabel" class="text-slate-400 truncate">准备安装…</span>
+            <span id="trainFixProgressPct" class="font-mono text-amber-300 shrink-0">0%</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="trainFixProgressBar" class="h-full bg-amber-500 transition-all duration-200" style="width:0%"></div>
+          </div>
+        </div>
+        <pre id="trainInstallHint" class="hidden mt-1.5 text-[11px] text-amber-200/90 bg-black/30 border border-slate-800 rounded-lg px-2.5 py-2 whitespace-pre-wrap font-mono leading-relaxed"></pre>
         <div id="trainSlowReason" class="hidden text-[12px] text-amber-300/90 leading-relaxed pt-1 border-t border-slate-800 mt-1"></div>
       </div>
 
@@ -2127,6 +2141,8 @@
       _renderTrainCurves();
     }
 
+    let _fixTrainEnvBusy = false;
+
     function refreshGpuEnv() {
       if (location.protocol === 'file:') {
         location.href = 'studio://gpu-status';
@@ -2134,6 +2150,58 @@
       }
       document.getElementById('trainGpuTitle').textContent = '请在桌面壳中检测显卡';
       document.getElementById('trainGpuDetail').textContent = '浏览器预览无法探测 NVIDIA / CUDA。';
+    }
+
+    function fixTrainEnv() {
+      if (_fixTrainEnvBusy) { showToast('正在安装训练环境，请稍候…'); return; }
+      if (location.protocol !== 'file:') {
+        showToast('请在桌面壳中一键修复环境');
+        return;
+      }
+      studioBridge('studio://fix-train-env');
+    }
+
+    function onFixTrainEnvProgress(info) {
+      _fixTrainEnvBusy = !!(info && info.busy !== false);
+      const wrap = document.getElementById('trainFixProgressWrap');
+      const label = document.getElementById('trainFixProgressLabel');
+      const pctEl = document.getElementById('trainFixProgressPct');
+      const bar = document.getElementById('trainFixProgressBar');
+      const fixBtn = document.getElementById('fixTrainEnvBtn');
+      if (wrap) wrap.classList.remove('hidden');
+      if (label) label.textContent = (info && info.message) || '安装中…';
+      const pct = Number(info && info.percent);
+      if (pctEl) pctEl.textContent = (Number.isFinite(pct) && pct >= 0) ? `${Math.min(100, pct)}%` : '…';
+      if (bar && Number.isFinite(pct) && pct >= 0) bar.style.width = `${Math.min(100, pct)}%`;
+      if (fixBtn) {
+        fixBtn.classList.remove('hidden');
+        fixBtn.disabled = true;
+        fixBtn.classList.add('opacity-60', 'cursor-not-allowed');
+        fixBtn.textContent = '正在安装…';
+      }
+      if (info && info.auto) showToast('检测到训练组件缺失，开始自动安装…');
+    }
+
+    function onFixTrainEnvResult(info) {
+      _fixTrainEnvBusy = false;
+      const wrap = document.getElementById('trainFixProgressWrap');
+      const fixBtn = document.getElementById('fixTrainEnvBtn');
+      const bar = document.getElementById('trainFixProgressBar');
+      const pctEl = document.getElementById('trainFixProgressPct');
+      if (bar) bar.style.width = '100%';
+      if (pctEl) pctEl.textContent = '100%';
+      if (fixBtn) {
+        fixBtn.disabled = false;
+        fixBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+        fixBtn.textContent = '一键修复环境';
+      }
+      const msg = (info && info.message) || (info && info.ok ? '安装完成' : '安装失败');
+      showToast(msg);
+      if (info && info.need_restart && info.ok) {
+        showToast('建议重启应用后再开训，以使新模块完全生效');
+      }
+      // 保留进度条片刻，方便看到完成
+      setTimeout(() => { if (wrap && !_fixTrainEnvBusy) wrap.classList.add('hidden'); }, 2500);
     }
 
     function onGpuEnv(info) {
@@ -2144,15 +2212,55 @@
       const detail = document.getElementById('trainGpuDetail');
       const meta = document.getElementById('trainGpuMeta');
       const slow = document.getElementById('trainSlowReason');
+      const checksEl = document.getElementById('trainEnvChecks');
+      const hintEl = document.getElementById('trainInstallHint');
+      const fixBtn = document.getElementById('fixTrainEnvBtn');
       title.textContent = info.title || '训练环境';
       detail.textContent = info.detail || '';
       meta.textContent = [
         `训练设备：${info.train_device || '—'}`,
         `驱动：${info.driver_version || '—'}`,
         `算力：${info.compute_capability || '—'}`,
-        `要求：${info.product_requirement || ''}`,
-        `最低驱动：${info.min_driver || ''} · ${info.cuda_runtime || ''}`
+        info.torch_cuda ? `Torch：${info.torch_cuda}` : ''
       ].filter(Boolean).join(' · ');
+
+      const checks = Array.isArray(info.checks) ? info.checks : [];
+      if (checksEl) {
+        if (!checks.length) {
+          checksEl.classList.add('hidden');
+          checksEl.innerHTML = '';
+        } else {
+          checksEl.classList.remove('hidden');
+          checksEl.innerHTML = checks.map(c => {
+            const ok = !!c.ok;
+            const color = ok ? 'text-emerald-400' : 'text-rose-400';
+            const mark = ok ? '✓' : '✗';
+            const tip = (c.detail || '').replace(/"/g, '&quot;');
+            return `<span class="${color}" title="${tip}">${mark} ${c.label || c.id}</span>`;
+          }).join('');
+        }
+      }
+      const softMissing = checks.some(c => !c.ok && ['ultralytics', 'torch', 'torch_cuda'].includes(c.id));
+      if (fixBtn) {
+        if (info.status === 'unsupported' && softMissing && !_fixTrainEnvBusy) {
+          fixBtn.classList.remove('hidden');
+        } else if (!_fixTrainEnvBusy && info.status !== 'unsupported') {
+          fixBtn.classList.add('hidden');
+        }
+      }
+      if (hintEl) {
+        const hint = (info.install_hint || '').trim();
+        if (hint && info.status === 'unsupported' && !_fixTrainEnvBusy) {
+          hintEl.classList.remove('hidden');
+          hintEl.textContent = hint + '\n\n也可点右上角「一键修复环境」，程序将自动安装。';
+        } else if (_fixTrainEnvBusy) {
+          hintEl.classList.add('hidden');
+        } else {
+          hintEl.classList.add('hidden');
+          hintEl.textContent = '';
+        }
+      }
+
       banner.classList.remove('border-emerald-500/40', 'border-amber-500/40', 'border-rose-500/40', 'bg-emerald-500/5', 'bg-amber-500/5', 'bg-rose-500/5');
       if (info.status === 'ok') {
         banner.classList.add('border-emerald-500/40', 'bg-emerald-500/5');
@@ -2165,12 +2273,14 @@
       } else {
         banner.classList.add('border-rose-500/40', 'bg-rose-500/5');
         slow.classList.remove('hidden');
-        slow.textContent = '本产品只支持 GPU 训练，当前无法开训。原因：' + (info.detail || '未知');
+        slow.textContent = _fixTrainEnvBusy
+          ? '正在自动安装缺失组件，完成后可开训。'
+          : '无法开训：可点「一键修复环境」自动安装，或手动按下方命令操作。';
       }
-      // 无 GPU 时禁用开训按钮（训练中除外）
+      // 环境未就绪时禁用开训按钮（训练中除外）
       if (!_trainBusy) {
-      const btn = document.getElementById('trainBtn');
-        const block = info.status === 'unsupported';
+        const btn = document.getElementById('trainBtn');
+        const block = info.status === 'unsupported' || _fixTrainEnvBusy;
         btn.disabled = block;
         btn.classList.toggle('opacity-60', block);
         btn.classList.toggle('cursor-not-allowed', block);
