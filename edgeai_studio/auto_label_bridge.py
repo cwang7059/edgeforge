@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -161,12 +163,68 @@ class AutoLabelWorker(StudioWorker):
         self._paths = [str(p) for p in paths if p]
         self._conf = float(conf)
         self._replace = bool(replace)
+        self._load_hb_stop = threading.Event()
+        self._load_hb_thread: threading.Thread | None = None
 
     def execute(self) -> dict:
         try:
             return self._run()
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(_friendly_infer_error(exc)) from exc
+        finally:
+            self._stop_load_heartbeat()
+
+    def _start_load_heartbeat(self, display: str) -> None:
+        """Keep UI alive while sync _load_model blocks (download / ONNX init)."""
+        self._stop_load_heartbeat()
+        self._load_hb_stop = threading.Event()
+        t0 = time.time()
+        tips = (
+            "正在准备推理引擎…",
+            "首次使用可能下载权重，请保持网络畅通",
+            "正在解析 ONNX / 初始化会话…",
+            "模型较大时加载会稍慢，请稍候",
+            "仍在加载，界面可继续标注其它帧",
+        )
+
+        def _tick(i: int) -> None:
+            elapsed = max(0, int(time.time() - t0))
+            tip = tips[i % len(tips)]
+            # soft crawl so the bar never looks frozen at 0%
+            pct = min(88, 8 + elapsed * 2)
+            self.progress.emit(
+                {
+                    "status": "loading",
+                    "phase": "load",
+                    "message": f"加载模型：{display} · 已等待 {elapsed}s · {tip}",
+                    "pct": pct,
+                    "elapsed_sec": elapsed,
+                    "indeterminate": True,
+                    "heartbeat": True,
+                }
+            )
+
+        def _loop() -> None:
+            i = 0
+            _tick(i)  # 立刻推一条，避免首秒「假死」
+            while not self._load_hb_stop.wait(0.9):
+                i += 1
+                _tick(i)
+
+        th = threading.Thread(
+            target=_loop, name="ai-load-heartbeat", daemon=True
+        )
+        self._load_hb_thread = th
+        th.start()
+
+    def _stop_load_heartbeat(self) -> None:
+        stop = getattr(self, "_load_hb_stop", None)
+        if stop is not None:
+            stop.set()
+        th = getattr(self, "_load_hb_thread", None)
+        if th is not None and th.is_alive():
+            th.join(timeout=0.2)
+        self._load_hb_thread = None
 
     def _on_download_progress(self, downloaded: int, total: int) -> None:
         downloaded = max(0, int(downloaded or 0))
@@ -194,10 +252,29 @@ class AutoLabelWorker(StudioWorker):
         if not self._paths:
             raise ValueError("没有可推理的本地图像路径")
 
+        self.progress.emit(
+            {
+                "status": "loading",
+                "phase": "load",
+                "message": "正在准备标注引擎…",
+                "pct": 4,
+                "indeterminate": True,
+            }
+        )
+        self.status.emit("正在准备标注引擎…")
         ensure_anylabeling_ready()
         from anylabeling.services.auto_labeling.model_manager import ModelManager
 
         self.status.emit("正在初始化模型管理器…")
+        self.progress.emit(
+            {
+                "status": "loading",
+                "phase": "load",
+                "message": "正在初始化模型管理器…",
+                "pct": 8,
+                "indeterminate": True,
+            }
+        )
         mm = ModelManager()
         mm.download_progress.connect(self._on_download_progress)
         model_id = None
@@ -214,13 +291,18 @@ class AutoLabelWorker(StudioWorker):
             {
                 "status": "loading",
                 "phase": "load",
-                "message": f"加载模型：{display}",
+                "message": f"加载模型：{display}（首次可能下载权重）…",
                 "current": 0,
                 "total": len(self._paths),
-                "pct": 0,
+                "pct": 12,
+                "indeterminate": True,
             }
         )
-        loaded = mm._load_model(model_id)  # noqa: SLF001 — sync load in worker
+        self._start_load_heartbeat(str(display))
+        try:
+            loaded = mm._load_model(model_id)  # noqa: SLF001 — sync load in worker
+        finally:
+            self._stop_load_heartbeat()
         if not loaded or not mm.loaded_model_config:
             raise RuntimeError(
                 f"模型加载失败：{display}。请检查网络/权重，或安装 onnxruntime。"
@@ -231,6 +313,7 @@ class AutoLabelWorker(StudioWorker):
                 "phase": "load_done",
                 "message": f"模型已就绪：{display}",
                 "pct": 100,
+                "indeterminate": False,
             }
         )
 

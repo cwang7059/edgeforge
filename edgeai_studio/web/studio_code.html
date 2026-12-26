@@ -155,6 +155,21 @@
       50% { transform: translateX(120%); opacity: 1; }
       100% { transform: translateX(280%); opacity: 0.75; }
     }
+    /* AI 预标：加载/下载阶段用不定进度，避免「卡在 0%」无感知 */
+    #aiProgressBar.ai-progress-indeterminate,
+    #aiDockBar.ai-progress-indeterminate {
+      width: 40% !important;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #a855f7, #e879f9, #a855f7);
+      background-size: 200% 100%;
+      animation: aiProgressSlide 1.05s ease-in-out infinite;
+      transition: none;
+    }
+    @keyframes aiProgressSlide {
+      0% { transform: translateX(-55%); opacity: 0.65; }
+      50% { transform: translateX(95%); opacity: 1; }
+      100% { transform: translateX(260%); opacity: 0.65; }
+    }
     #page-train .train-metric {
       position: relative; overflow: hidden;
       background: linear-gradient(160deg, rgba(15,23,42,0.9), rgba(17,24,39,0.65));

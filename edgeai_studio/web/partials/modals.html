@@ -49,12 +49,12 @@
     </div>
   </div>
 
-  <!-- AI 预标注弹窗（AnyLabeling 真实推理） -->
-  <div id="aiModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl p-5 space-y-3">
-      <div class="flex justify-between font-semibold text-sm"><span>⚡ AI 智能预标注</span><button onclick="closeModal('aiModal')">✕</button></div>
+  <!-- AI 预标注配置弹窗（仅选模型/参数；推理中可关闭，不挡主界面） -->
+  <div id="aiModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="if(event.target===this)closeModal('aiModal')">
+    <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl p-5 space-y-3" onclick="event.stopPropagation()">
+      <div class="flex justify-between font-semibold text-sm"><span>⚡ AI 智能预标注</span><button type="button" onclick="closeModal('aiModal')">✕</button></div>
       <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-xl p-3 text-[11px] text-slate-400 leading-relaxed">
-        使用 AnyLabeling 检测模型做真实推理。首次选择模型可能下载权重。置信度仅作用于 AI 预标（推理阈值 + 画布上 AI 框过滤），不影响手动画框。
+        使用 AnyLabeling 检测模型做真实推理。加载时进度条会持续滑动（表示仍在工作）；可随时关窗继续标注，右下角状态条同步显示进度。
       </div>
       <div>
         <label class="text-slate-400 block mb-1.5">模型</label>
@@ -82,11 +82,39 @@
         <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
           <div id="aiProgressBar" class="h-full bg-purple-500 transition-all duration-200" style="width:0%"></div>
         </div>
+        <div id="aiProgressHint" class="text-[10px] text-slate-500 leading-relaxed">首次加载可能下载权重；进度条滑动 = 仍在工作，并非卡住</div>
       </div>
       <div id="aiInferStatus" class="text-[11px] text-slate-500 min-h-[1.25rem]"></div>
       <div class="flex gap-2">
         <button id="aiRunBtn" onclick="runAIOnCurrentFrame()" class="flex-1 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium">对当前帧预标</button>
-        <button onclick="runBatchAIPrelabel()" class="px-3 py-2 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-300 font-medium">批量空样本</button>
+        <button type="button" onclick="runBatchAIPrelabel()" class="px-3 py-2 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-300 font-medium">批量空样本</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 预标非阻塞状态条：推理中显示，不遮挡主界面 -->
+  <div id="aiStatusDock" class="hidden fixed bottom-4 right-4 z-40 w-[22rem] max-w-[calc(100vw-2rem)] pointer-events-auto" role="status" aria-live="polite">
+    <div class="theme-panel bg-[#111827]/95 border border-purple-500/35 rounded-xl shadow-xl backdrop-blur-md p-3.5 space-y-2.5">
+      <div class="flex items-start gap-2.5">
+        <span id="aiDockDot" class="mt-1 w-2.5 h-2.5 rounded-full bg-purple-400 animate-pulse shrink-0 ring-4 ring-purple-400/20"></span>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2">
+            <div id="aiDockTitle" class="font-medium text-[13px] text-purple-200 truncate">AI 预标进行中</div>
+            <button type="button" onclick="openAIModal()" class="text-[11px] text-slate-400 hover:text-purple-300 shrink-0">设置</button>
+          </div>
+          <div id="aiDockDetail" class="text-[11px] text-slate-400 mt-0.5 leading-relaxed break-words">准备中…</div>
+          <div id="aiDockHint" class="text-[10px] text-purple-300/80 mt-1 leading-relaxed">首次加载可能较慢，进度条会持续跳动表示仍在工作</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="aiDockBar" class="h-full bg-gradient-to-r from-purple-500 to-fuchsia-400 transition-all duration-200" style="width:0%"></div>
+        </div>
+        <span id="aiDockPct" class="font-mono text-[11px] text-purple-300 w-10 text-right shrink-0">0%</span>
+      </div>
+      <div class="flex items-center justify-between text-[10px] text-slate-500">
+        <span id="aiDockPhase">—</span>
+        <span id="aiDockElapsed">可继续标注</span>
       </div>
     </div>
   </div>
