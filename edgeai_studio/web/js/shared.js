@@ -166,6 +166,7 @@ function showToast(msg) {
 /** 与主界面一致的确认/输入/选色（替代系统 prompt / confirm / 颜色对话框） */
 let _studioDialogResolver = null;
 let _studioColorResolver = null;
+let _studioColorTakenMap = {};
 const _STUDIO_COLOR_SWATCHES = [
   '#6366f1', '#818cf8', '#3b82f6', '#06b6d4', '#14b8a6', '#10b981', '#22c55e', '#84cc16',
   '#f59e0b', '#f97316', '#ef4444', '#f43f5e', '#ec4899', '#a855f7', '#8b5cf6', '#64748b',
@@ -253,6 +254,7 @@ function studioPrompt(message, defaultValue = '', { title = '请输入', okText 
 function _studioColorFinish(value) {
   const modal = document.getElementById('studioColorModal');
   if (modal) modal.classList.add('hidden');
+  _studioColorTakenMap = {};
   const resolve = _studioColorResolver;
   _studioColorResolver = null;
   if (resolve) resolve(value);
@@ -287,14 +289,21 @@ function _studioColorOnHexInput() {
 
 function _studioColorOk() {
   const input = document.getElementById('studioColorHex');
-  _studioColorFinish(_normalizeHexColor(input?.value));
+  const hex = _normalizeHexColor(input?.value);
+  const owner = _studioColorTakenMap[hex];
+  if (owner) {
+    showToast(`颜色已被「${owner}」占用，请换一个`);
+    return;
+  }
+  _studioColorFinish(hex);
 }
 
 function _studioColorCancel() {
+  _studioColorTakenMap = {};
   _studioColorFinish(null);
 }
 
-function studioPickColor(current = '#6366f1', { title = '选择颜色' } = {}) {
+function studioPickColor(current = '#6366f1', { title = '选择颜色', takenMap = null } = {}) {
   return new Promise((resolve) => {
     _studioColorResolver = resolve;
     const modal = document.getElementById('studioColorModal');
@@ -303,12 +312,25 @@ function studioPickColor(current = '#6366f1', { title = '选择颜色' } = {}) {
     if (!modal || !wrap) { resolve(_normalizeHexColor(current)); return; }
     if (titleEl) titleEl.textContent = title;
     const initial = _normalizeHexColor(current);
+    const taken = takenMap && typeof takenMap === 'object' ? takenMap : {};
+    _studioColorTakenMap = taken;
+    const hint = document.getElementById('studioColorTakenHint');
+    if (hint) hint.classList.toggle('hidden', !Object.keys(taken).length);
     const colors = [...new Set([initial, ..._STUDIO_COLOR_SWATCHES, ...(typeof palette !== 'undefined' ? palette : [])])];
     wrap.innerHTML = colors.map((c) => {
       const hex = _normalizeHexColor(c);
+      const owner = taken[hex];
+      const busy = !!owner;
+      if (busy) {
+        return `<button type="button" data-swatch="${hex}" disabled title="已被「${String(owner).replace(/"/g, '')}」占用" class="w-7 h-7 rounded-md border border-slate-700 opacity-35 cursor-not-allowed relative" style="background:${hex}"><span class="absolute inset-0 flex items-center justify-center text-[9px] text-white/90 drop-shadow">✕</span></button>`;
+      }
       return `<button type="button" data-swatch="${hex}" title="${hex}" class="w-7 h-7 rounded-md border border-slate-600 hover:scale-110 transition" style="background:${hex}" onclick="_studioColorSet('${hex}')"></button>`;
     }).join('');
-    _studioColorSet(initial);
+    // 若当前色已被占用，自动切到第一个空闲色预览
+    const preview = taken[initial]
+      ? (colors.map((c) => _normalizeHexColor(c)).find((h) => !taken[h]) || initial)
+      : initial;
+    _studioColorSet(preview);
     modal.classList.remove('hidden');
     setTimeout(() => document.getElementById('studioColorHex')?.focus(), 30);
   });

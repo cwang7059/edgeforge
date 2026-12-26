@@ -136,6 +136,64 @@ function getLabelColor(name) { return labels.find(l => l.name === name)?.color |
 function getAnnColor(b) { return getLabelColor(b && b.label); }
 function activeLabelColor() { return getLabelColor(activeLabel); }
 
+function _normLabelColor(c) {
+  return (typeof _normalizeHexColor === 'function')
+    ? _normalizeHexColor(c, '#6366f1')
+    : String(c || '#6366f1').toLowerCase();
+}
+
+/** 颜色互斥：返回占用该色的其它标签名；exceptName 自身可保留 */
+function findLabelUsingColor(color, exceptName) {
+  const hex = _normLabelColor(color);
+  const hit = labels.find((l) => l && l.name !== exceptName && _normLabelColor(l.color) === hex);
+  return hit ? hit.name : null;
+}
+
+function takenLabelColorMap(exceptName) {
+  const map = {};
+  labels.forEach((l) => {
+    if (!l || l.name === exceptName) return;
+    map[_normLabelColor(l.color)] = l.name;
+  });
+  return map;
+}
+
+function allocUniqueLabelColor(preferred, exceptName) {
+  const pool = [
+    ...(typeof _STUDIO_COLOR_SWATCHES !== 'undefined' ? _STUDIO_COLOR_SWATCHES : []),
+    ...palette,
+    '#e11d48', '#db2777', '#7c3aed', '#2563eb', '#0891b2', '#059669', '#ca8a04', '#ea580c',
+  ];
+  const pref = preferred ? _normLabelColor(preferred) : '';
+  if (pref && !findLabelUsingColor(pref, exceptName)) return pref;
+  for (const c of pool) {
+    const hex = _normLabelColor(c);
+    if (!findLabelUsingColor(hex, exceptName)) return hex;
+  }
+  // 色板用尽：生成可区分哈希色
+  for (let i = 0; i < 64; i++) {
+    const n = ((i * 9973) + (labels.length * 131) + 17) % 0xffffff;
+    const cand = _normLabelColor(`#${n.toString(16).padStart(6, '0')}`);
+    if (!findLabelUsingColor(cand, exceptName)) return cand;
+  }
+  return pref || _normLabelColor(palette[0]);
+}
+
+function applyLabelColor(name, color, { silent = false } = {}) {
+  const lbl = labels.find((l) => l.name === name);
+  if (!lbl) return false;
+  const hex = _normLabelColor(color);
+  const owner = findLabelUsingColor(hex, name);
+  if (owner) {
+    if (!silent) showToast(`颜色已被「${owner}」占用，请换一个`);
+    return false;
+  }
+  lbl.color = hex;
+  syncBoxesColorForLabel(name, hex);
+  if (name === activeLabel) _syncActiveColorSwatch(hex);
+  return true;
+}
+
 function syncBoxesColorForLabel(name, color) {
   const c = color || getLabelColor(name);
   frames.forEach((f) => {
@@ -146,6 +204,16 @@ function syncBoxesColorForLabel(name, color) {
 }
 
 function syncAllBoxColorsFromLabels() {
+  // 先消解标签库内的撞色，再写回框
+  const seen = new Set();
+  labels.forEach((l) => {
+    if (!l) return;
+    const key = _normLabelColor(l.color);
+    if (key && seen.has(key)) {
+      l.color = allocUniqueLabelColor(null, l.name);
+    }
+    seen.add(_normLabelColor(l.color));
+  });
   frames.forEach((f) => {
     (f.boxes || []).forEach((b) => {
       if (!b || !b.label) return;
@@ -163,19 +231,14 @@ function _syncActiveColorSwatch(color) {
 }
 
 function setActiveLabelColor(color) {
-  const lbl = labels.find(l => l.name === activeLabel);
-  if (!lbl) return;
-  lbl.color = color;
-  syncBoxesColorForLabel(lbl.name, color);
-  _syncActiveColorSwatch(color);
+  if (!activeLabel) return;
+  if (!applyLabelColor(activeLabel, color)) return;
   renderAll();
 }
 
 function setLabelColor(idx, color) {
   if (!labels[idx]) return;
-  labels[idx].color = color;
-  syncBoxesColorForLabel(labels[idx].name, color);
-  if (labels[idx].name === activeLabel) _syncActiveColorSwatch(color);
+  if (!applyLabelColor(labels[idx].name, color)) return;
   renderAll();
 }
 
@@ -561,11 +624,9 @@ function ensureLabelInLibrary(name, color) {
   if (!n) return null;
   let lbl = labels.find((l) => l.name === n);
   if (!lbl) {
-    lbl = {
-      name: n,
-      color: color || palette[labels.length % palette.length],
-      visible: true,
-    };
+    // 新建时分配互斥色：优先 preferred，冲突则自动换色
+    const unique = allocUniqueLabelColor(color || palette[labels.length % palette.length], n);
+    lbl = { name: n, color: unique, visible: true };
     labels.push(lbl);
   }
   // 已有标签：不覆盖库内颜色，保证强绑定以标签库为准
@@ -600,22 +661,32 @@ async function renameBoxLabel(id) {
 async function pickAnnColor(id) {
   const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
   if (!b || !b.label) return;
-  // 改对象色 = 改其标签色，同类全部同步
-  const color = await studioPickColor(getLabelColor(b.label), { title: `标签颜色 · ${b.label}` });
+  // 改对象色 = 改其标签色，同类全部同步；其它标签色互斥
+  const color = await studioPickColor(getLabelColor(b.label), {
+    title: `标签颜色 · ${b.label}`,
+    takenMap: takenLabelColorMap(b.label),
+  });
   if (!color) return;
   setAnnColor(id, color);
 }
 
 async function pickLabelColor(idx) {
   if (!labels[idx]) return;
-  const color = await studioPickColor(labels[idx].color, { title: `标签颜色 · ${labels[idx].name}` });
+  const name = labels[idx].name;
+  const color = await studioPickColor(labels[idx].color, {
+    title: `标签颜色 · ${name}`,
+    takenMap: takenLabelColorMap(name),
+  });
   if (!color) return;
   setLabelColor(idx, color);
 }
 
 async function pickActiveLabelColor() {
   if (!activeLabel) { showToast('请先选择标签'); return; }
-  const color = await studioPickColor(activeLabelColor(), { title: `标签颜色 · ${activeLabel}` });
+  const color = await studioPickColor(activeLabelColor(), {
+    title: `标签颜色 · ${activeLabel}`,
+    takenMap: takenLabelColorMap(activeLabel),
+  });
   if (!color) return;
   setActiveLabelColor(color);
 }
@@ -623,15 +694,20 @@ async function pickActiveLabelColor() {
 async function pickNewLabelColor() {
   const el = document.getElementById('newLabelColor');
   const cur = el?.dataset?.color || el?.value || '#06b6d4';
-  const color = await studioPickColor(cur, { title: '新标签颜色' });
+  const color = await studioPickColor(cur, {
+    title: '新标签颜色',
+    takenMap: takenLabelColorMap(null),
+  });
   if (!color) return;
+  const unique = allocUniqueLabelColor(color, null);
+  if (unique !== _normLabelColor(color)) showToast('该色已被占用，已自动换成空闲色');
   if (el) {
-    el.dataset.color = color;
-    el.value = color;
-    el.style.background = color;
+    el.dataset.color = unique;
+    el.value = unique;
+    el.style.background = unique;
   }
   const swatch = document.getElementById('newLabelColorSwatch');
-  if (swatch) swatch.style.background = color;
+  if (swatch) swatch.style.background = unique;
 }
 
 function toggleBoxVis(id) { const b = frames[currentIndex].boxes.find(x => x.id === id); if (b) b.visible = !b.visible; renderAll(); }
@@ -685,11 +761,8 @@ function setAnnColor(id, color) {
   const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
   if (!b || !b.label) return;
   pushHistory();
-  ensureLabelInLibrary(b.label, color);
-  const lbl = labels.find((l) => l.name === b.label);
-  if (lbl) lbl.color = color;
-  syncBoxesColorForLabel(b.label, color);
-  if (b.label === activeLabel) _syncActiveColorSwatch(color);
+  ensureLabelInLibrary(b.label);
+  if (!applyLabelColor(b.label, color)) return;
   renderAll();
 }
 
@@ -786,9 +859,18 @@ function addNewLabel() {
   if (!name) { showToast('请输入标签名'); return; }
   if (labels.some(l => l.name === name)) { showToast('标签已存在'); return; }
   const colorEl = document.getElementById('newLabelColor');
-  const color = colorEl?.dataset?.color || colorEl?.value || palette[labels.length % palette.length];
+  const preferred = colorEl?.dataset?.color || colorEl?.value || palette[labels.length % palette.length];
+  const color = allocUniqueLabelColor(preferred, name);
+  if (_normLabelColor(preferred) !== color) showToast('该色已被占用，已自动换成空闲色');
   labels.push({ name, color, visible: true });
   activeLabel = name; inp.value = '';
+  if (colorEl) {
+    colorEl.dataset.color = color;
+    colorEl.value = color;
+    colorEl.style.background = color;
+  }
+  const swatch = document.getElementById('newLabelColorSwatch');
+  if (swatch) swatch.style.background = color;
   renderLabelsList();
   showToast(`已添加标签：${name}`);
 }

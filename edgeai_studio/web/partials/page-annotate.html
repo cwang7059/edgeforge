@@ -127,7 +127,7 @@
           <button onclick="switchRightTab('vlm')" id="tab-vlm" class="flex-1 py-2.5 text-center font-medium text-slate-400">图文描述</button>
         </div>
         <div id="panel-objects" class="flex-1 p-3 overflow-y-auto space-y-3">
-          <div class="text-[11px] text-slate-400">下拉切换类别；颜色与标签强绑定（改色即改该类全部框）；✎ 可改名称</div>
+          <div class="text-[11px] text-slate-400">下拉切换类别；颜色与标签强绑定且互斥；✎ 可改名称</div>
           <div id="objectsList" class="space-y-2"></div>
           <div class="pt-3 border-t border-slate-800 space-y-2">
             <div class="text-[11px] text-slate-400">本帧质检备注</div>
@@ -136,7 +136,7 @@
         </div>
         <div id="panel-labels" class="hidden flex-1 p-3 overflow-y-auto space-y-3">
           <div class="flex items-start justify-between gap-2">
-            <div class="text-[11px] text-slate-400 leading-relaxed">点击选用；颜色与标签强绑定，改色后同类框全部同步</div>
+            <div class="text-[11px] text-slate-400 leading-relaxed">点击选用；颜色与标签强绑定且互斥，改色后同类框同步</div>
             <button type="button" onclick="clearUnusedLabels()" class="shrink-0 text-[11px] px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-amber-300 hover:border-amber-500/40" title="删除当前任务中没有任何标注框的标签">清除未使用</button>
           </div>
           <div id="labelsList" class="space-y-2"></div>
