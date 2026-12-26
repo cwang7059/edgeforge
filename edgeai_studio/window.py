@@ -264,10 +264,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             event.ignore()
             self.request_close()
             return
-        if self._labeling_wrapper is not None:
-            self._labeling_wrapper.closeEvent(event)
-            if not event.isAccepted():
-                return
+        # 产品 UI 已确认退出：勿再走隐藏 anylabeling 的 may_continue（会弹出看不见的原生框并吞掉关闭）
+        event.accept()
         super().closeEvent(event)
 
     def _load_prototype(self):

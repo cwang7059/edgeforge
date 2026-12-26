@@ -135,7 +135,7 @@ async function onStudioCloseRequest() {
       danger: summary.danger,
     });
     if (!ok) return;
-    if (typeof scheduleSessionSave === 'function') scheduleSessionSave(true);
+    // 先退出：勿先 session-save（大样本 JSON 会卡住，且会抢掉 close-confirmed 导航）
     studioBridge('studio://close-confirmed');
   } finally {
     _studioCloseConfirming = false;
