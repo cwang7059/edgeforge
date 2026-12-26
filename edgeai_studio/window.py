@@ -137,6 +137,168 @@ class DeploySshWorker(QThread):
         self.finished_ok.emit(result.to_js_dict())
 
 
+class ImportPayloadWorker(QThread):
+    """Scan folder / load sidecar JSON off the UI thread for responsive import."""
+
+    progress = pyqtSignal(dict)
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(
+        self,
+        *,
+        mode: str = "replace",
+        paths: list[str] | None = None,
+        folder: str | None = None,
+        extensions: tuple[str, ...] | None = None,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._mode = mode or "replace"
+        self._paths = list(paths or [])
+        self._folder = folder
+        self._extensions = extensions
+
+    def _scan_folder(self, folder: str) -> list[str]:
+        import os
+        import os.path as osp
+
+        try:
+            import natsort
+        except ImportError:  # pragma: no cover
+            natsort = None
+
+        folder_path = osp.normpath(osp.abspath(folder))
+        exts = tuple(
+            self._extensions
+            or (
+                ".jpg",
+                ".jpeg",
+                ".png",
+                ".bmp",
+                ".tif",
+                ".tiff",
+                ".webp",
+                ".gif",
+                ".heic",
+                ".heif",
+            )
+        )
+        images: list[str] = []
+        for root, _, files in os.walk(folder_path):
+            for name in files:
+                if name.lower().endswith(exts):
+                    images.append(osp.normpath(osp.join(root, name)))
+        if natsort is not None:
+            try:
+                return list(natsort.natsorted(images))
+            except (OSError, ValueError):
+                pass
+        return sorted(images)
+
+    def run(self) -> None:
+        try:
+            paths = list(self._paths)
+            folder = self._folder
+            if folder and not paths:
+                self.progress.emit(
+                    {
+                        "status": "progress",
+                        "phase": "scan",
+                        "current": 0,
+                        "total": 1,
+                        "name": Path(folder).name,
+                        "message": f"正在扫描文件夹：{Path(folder).name}",
+                    }
+                )
+                paths = self._scan_folder(folder)
+
+            total = len(paths)
+            if total <= 0:
+                self.finished_ok.emit(
+                    {
+                        "mode": self._mode,
+                        "paths": [],
+                        "files": [],
+                        "labels": [],
+                        "folder": folder or "",
+                    }
+                )
+                return
+
+            self.progress.emit(
+                {
+                    "status": "progress",
+                    "phase": "image",
+                    "current": 0,
+                    "total": total,
+                    "name": "读取标注…",
+                    "message": f"共 {total} 张，正在读取同名 JSON…",
+                    "labeled": 0,
+                }
+            )
+
+            files: list[dict] = []
+            label_names: list[str] = []
+            seen: set[str] = set()
+            labeled = 0
+            last_emit = 0
+            for i, p in enumerate(paths):
+                path = str(Path(p).resolve())
+                name = Path(path).name
+                boxes, names = load_sidecar_for_image(
+                    path, box_id_base=(i + 1) * 1000
+                )
+                phase = "json" if boxes else "image"
+                if boxes:
+                    labeled += 1
+                for label_name in names:
+                    if label_name not in seen:
+                        seen.add(label_name)
+                        label_names.append(label_name)
+                files.append(
+                    {
+                        "path": path,
+                        "name": name,
+                        "url": QUrl.fromLocalFile(path).toString(),
+                        "boxes": boxes,
+                        "hasLabel": bool(boxes),
+                    }
+                )
+                done = i + 1
+                # ~6 updates/sec + first/last
+                now = QtCore.QDateTime.currentMSecsSinceEpoch()
+                if done == 1 or done == total or now - last_emit >= 160:
+                    last_emit = now
+                    self.progress.emit(
+                        {
+                            "status": "progress",
+                            "phase": phase,
+                            "current": done,
+                            "total": total,
+                            "name": (
+                                name
+                                if not boxes
+                                else Path(path).with_suffix(".json").name
+                            ),
+                            "labeled": labeled,
+                        }
+                    )
+
+            self.finished_ok.emit(
+                {
+                    "mode": self._mode,
+                    "paths": [f["path"] for f in files],
+                    "files": files,
+                    "labels": label_names,
+                    "folder": folder or "",
+                    "labeled": labeled,
+                }
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+
+
 class VideoExtractWorker(QThread):
     """Extract JPEG frames from one or more videos off the UI thread."""
 
@@ -249,6 +411,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._fix_train_env_worker: FixTrainEnvWorker | None = None
         self._deploy_worker: DeploySshWorker | None = None
         self._video_worker: VideoExtractWorker | None = None
+        self._import_worker: ImportPayloadWorker | None = None
         self._ai_worker: AutoLabelWorker | None = None
         self._last_artifact_dir: str | None = None
         self._labeling_wrapper = None
@@ -613,14 +776,244 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.menuBar().hide()
         self.statusBar().hide()
 
+    def _hide_import_progress(self):
+        self.view.page().runJavaScript(
+            "if (typeof hideImportProgress==='function') hideImportProgress();"
+        )
+
+    def _import_busy(self) -> bool:
+        return (
+            self._import_worker is not None and self._import_worker.isRunning()
+        )
+
+    def _bind_labeling_paths(
+        self,
+        view,
+        paths: list[str],
+        *,
+        replace: bool = True,
+        dirpath: str | None = None,
+    ) -> None:
+        """轻量写入标注后端文件列表：跳过逐文件读 JSON / 加载首图，避免卡顿。"""
+        import os.path as osp
+
+        if dirpath:
+            view.last_open_dir = dirpath
+        if replace:
+            view.file_list_widget.clear()
+            view.fn_to_index.clear()
+            view.filename = None
+
+        fl = view.file_list_widget
+        fl.setUpdatesEnabled(False)
+        try:
+            for raw in paths:
+                path = str(raw)
+                if path in view.fn_to_index:
+                    continue
+                label_file = osp.splitext(path)[0] + ".json"
+                output_dir = getattr(view, "output_dir", None)
+                if output_dir:
+                    label_file = output_dir + "/" + osp.basename(label_file)
+                item = QtWidgets.QListWidgetItem(path)
+                item.setToolTip(path)
+                flags = (
+                    QtCore.Qt.ItemFlag.ItemIsEnabled
+                    | QtCore.Qt.ItemFlag.ItemIsSelectable
+                )
+                item.setFlags(flags)
+                has_json = QtCore.QFile.exists(label_file)
+                item.setCheckState(
+                    QtCore.Qt.CheckState.Checked
+                    if has_json
+                    else QtCore.Qt.CheckState.Unchecked
+                )
+                icons = getattr(view, "file_status_icons", None)
+                if isinstance(icons, dict) and False in icons:
+                    item.setIcon(icons[False])
+                    item.setData(QtCore.Qt.ItemDataRole.UserRole, False)
+                fl.addItem(item)
+                view.fn_to_index[path] = fl.count() - 1
+        finally:
+            fl.setUpdatesEnabled(True)
+
+        if paths:
+            view.filename = str(paths[0])
+        actions = getattr(view, "actions", None)
+        if actions is not None:
+            for name in (
+                "open_next_image",
+                "open_prev_image",
+                "open_next_unchecked_image",
+                "open_prev_unchecked_image",
+            ):
+                act = getattr(actions, name, None)
+                if act is not None:
+                    act.setEnabled(True)
+        if hasattr(view, "toggle_actions"):
+            view.toggle_actions(True)
+        if hasattr(view, "update_browse_actions"):
+            view.update_browse_actions()
+
+    def _start_import_payload_worker(
+        self,
+        *,
+        mode: str,
+        paths: list[str] | None = None,
+        folder: str | None = None,
+    ) -> None:
+        if self._import_busy():
+            QtWidgets.QMessageBox.information(
+                self, "正在导入", "已有导入任务进行中，请稍候…"
+            )
+            return
+        extensions = None
+        try:
+            from anylabeling.views.labeling import utils as labeling_utils
+
+            extensions = tuple(labeling_utils.get_supported_image_extensions())
+        except Exception:  # noqa: BLE001
+            extensions = None
+
+        total_hint = len(paths or []) or 1
+        self._begin_import_progress(total_hint, mode)
+        self._emit_import_progress(
+            force=True,
+            status="progress",
+            current=0,
+            total=total_hint,
+            name="扫描文件夹…" if folder else "读取标注…",
+            phase="scan" if folder else "image",
+            labeled=0,
+            message=(
+                f"正在扫描：{Path(folder).name}"
+                if folder
+                else f"准备导入 {total_hint} 张…"
+            ),
+        )
+        worker = ImportPayloadWorker(
+            mode=mode,
+            paths=list(paths or []),
+            folder=folder,
+            extensions=extensions,
+            parent=self,
+        )
+        worker.progress.connect(self._on_import_payload_progress)
+        worker.finished_ok.connect(self._on_import_payload_ok)
+        worker.failed.connect(self._on_import_payload_failed)
+        worker.finished.connect(self._on_import_payload_thread_finished)
+        self._import_worker = worker
+        worker.start()
+
+    def _on_import_payload_progress(self, info: dict):
+        payload = dict(info or {})
+        payload.setdefault("status", "progress")
+        self._emit_import_progress(force=True, **payload)
+
+    def _on_import_payload_ok(self, result: dict):
+        mode = str((result or {}).get("mode") or "replace")
+        paths = list((result or {}).get("paths") or [])
+        files = list((result or {}).get("files") or [])
+        labels = list((result or {}).get("labels") or [])
+        folder = str((result or {}).get("folder") or "")
+        labeled = int((result or {}).get("labeled") or 0)
+        total = len(paths)
+
+        if total <= 0:
+            self._emit_import_progress(
+                force=True,
+                status="error",
+                current=0,
+                total=1,
+                message="未找到可导入的图像",
+            )
+            self._hide_import_progress()
+            QtWidgets.QMessageBox.information(
+                self, "导入", "所选位置没有找到支持的图像文件。"
+            )
+            return
+
+        view = self._labeling_view()
+        if view is None:
+            if not self._ensure_labeling():
+                self._emit_import_progress(
+                    force=True,
+                    status="error",
+                    current=0,
+                    total=total,
+                    message="标注后端未就绪",
+                )
+                self._hide_import_progress()
+                return
+            view = self._labeling_view()
+        if view is None:
+            self._hide_import_progress()
+            return
+
+        self._emit_import_progress(
+            force=True,
+            status="progress",
+            current=total,
+            total=total,
+            name="写入列表…",
+            phase="image",
+            labeled=labeled,
+            message=f"正在同步 {total} 张到标注队列…",
+        )
+        QtWidgets.QApplication.processEvents(
+            QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+        )
+        self._bind_labeling_paths(
+            view,
+            paths,
+            replace=(mode != "append"),
+            dirpath=folder or None,
+        )
+        self._emit_import_progress(
+            force=True,
+            status="done",
+            current=total,
+            total=total,
+            labeled=labeled,
+        )
+        payload = {"mode": mode, "files": files, "labels": labels}
+        self._call_js("onStudioImagesImported", payload)
+        self.menuBar().clear()
+        self.menuBar().hide()
+        self.statusBar().hide()
+
+    def _on_import_payload_failed(self, message: str):
+        self._emit_import_progress(
+            force=True,
+            status="error",
+            current=0,
+            total=1,
+            message=message or "导入失败",
+        )
+        self._hide_import_progress()
+        QtWidgets.QMessageBox.warning(
+            self, "导入失败", f"导入素材时出错：\n{message}"
+        )
+
+    def _on_import_payload_thread_finished(self):
+        self._import_worker = None
+
     def import_images(self, mode: str = "replace"):
-        """系统对话框选图 → 写入标注后端 + 同步到产品 HTML 界面。"""
+        """系统对话框选图 → 后台读标注 → 同步到产品 HTML 界面。"""
+        if self._import_busy():
+            QtWidgets.QMessageBox.information(
+                self, "正在导入", "已有导入任务进行中，请稍候…"
+            )
+            return
         if not self._ensure_labeling():
+            self._hide_import_progress()
             return
         view = self._labeling_view()
         if view is None:
+            self._hide_import_progress()
             return
         if hasattr(view, "may_continue") and not view.may_continue():
+            self._hide_import_progress()
             return
 
         start = Path.home() / "Desktop"
@@ -637,35 +1030,27 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             filters,
         )
         if not paths:
+            self._hide_import_progress()
             return
 
-        self._begin_import_progress(len(paths), mode)
-        self._emit_import_progress(
-            force=True,
-            status="progress",
-            current=0,
-            total=len(paths),
-            name="写入标注后端…",
-            phase="image",
-            labeled=0,
-        )
-
-        if mode != "append":
-            view.file_list_widget.clear()
-            view.fn_to_index.clear()
-            view.filename = None
-
-        view.import_dropped_image_files(paths)
-        self._push_imported_to_ui(mode, paths, emit_start=False)
+        self._start_import_payload_worker(mode=mode, paths=list(paths))
 
     def import_folder(self):
-        """系统对话框选目录 → 写入标注后端 + 同步到产品 HTML 界面。"""
+        """系统对话框选目录 → 后台扫描/读标注 → 同步到产品 HTML 界面。"""
+        if self._import_busy():
+            QtWidgets.QMessageBox.information(
+                self, "正在导入", "已有导入任务进行中，请稍候…"
+            )
+            return
         if not self._ensure_labeling():
+            self._hide_import_progress()
             return
         view = self._labeling_view()
         if view is None:
+            self._hide_import_progress()
             return
         if hasattr(view, "may_continue") and not view.may_continue():
+            self._hide_import_progress()
             return
 
         start = view.last_open_dir if getattr(view, "last_open_dir", None) else ""
@@ -681,21 +1066,10 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             | QtWidgets.QFileDialog.Option.DontResolveSymlinks,
         )
         if not folder:
+            self._hide_import_progress()
             return
 
-        self._begin_import_progress(1, "replace")
-        self._emit_import_progress(
-            force=True,
-            status="progress",
-            current=0,
-            total=1,
-            name="扫描文件夹…",
-            phase="image",
-            labeled=0,
-        )
-        view.import_image_folder(folder)
-        paths = list(getattr(view, "image_list", []) or [])
-        self._push_imported_to_ui("replace", paths, emit_start=False)
+        self._start_import_payload_worker(mode="replace", folder=folder)
 
     def import_video(self, mode: str = "replace"):
         """选视频 → 抽帧到 userdata/video_frames → 写入标注队列。"""
@@ -708,11 +1082,14 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             )
             return
         if not self._ensure_labeling():
+            self._hide_import_progress()
             return
         view = self._labeling_view()
         if view is None:
+            self._hide_import_progress()
             return
         if hasattr(view, "may_continue") and not view.may_continue():
+            self._hide_import_progress()
             return
 
         start = Path.home() / "Desktop"
@@ -729,6 +1106,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             filters,
         )
         if not paths:
+            self._hide_import_progress()
             return
 
         # 用第一个视频建议抽帧间隔
@@ -754,6 +1132,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             1,
         )
         if not ok:
+            self._hide_import_progress()
             return
 
         self._begin_import_progress(1, mode)
@@ -797,33 +1176,19 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 total=1,
                 message="抽帧结果为空",
             )
-            return
-        view = self._labeling_view()
-        if view is None:
-            self._emit_import_progress(
-                force=True,
-                status="error",
-                current=0,
-                total=len(paths),
-                message="标注后端未就绪",
-            )
+            self._hide_import_progress()
             return
         self._emit_import_progress(
             force=True,
             status="progress",
             current=0,
             total=len(paths),
-            name="写入标注后端…",
+            name="写入标注队列…",
             phase="image",
             labeled=0,
             message=f"抽帧完成 {(result or {}).get('frame_count') or len(paths)} 张，正在导入…",
         )
-        if mode != "append":
-            view.file_list_widget.clear()
-            view.fn_to_index.clear()
-            view.filename = None
-        view.import_dropped_image_files(paths)
-        self._push_imported_to_ui(mode, paths, emit_start=False)
+        self._start_import_payload_worker(mode=mode, paths=paths)
 
     def _on_video_extract_failed(self, message: str):
         self._emit_import_progress(

@@ -1201,13 +1201,23 @@
         console.warn('[studioBridge] iframe failed', err2);
       }
     }
+    function beginImportWaiting(detail) {
+      showImportProgress({ total: 1 });
+      document.getElementById('importProgressTitle').textContent = '准备导入';
+      document.getElementById('importProgressCount').textContent = '—';
+      document.getElementById('importProgressPct').textContent = '…';
+      document.getElementById('importProgressBar').style.width = '8%';
+      document.getElementById('importProgressDetail').textContent = detail || '请在系统对话框中选择…';
+    }
     function studioImportImages() {
       const mode = document.getElementById('importMode')?.value || 'replace';
       closeModal('importModal');
+      beginImportWaiting('请选择要导入的图片…');
       studioBridge('studio://import-images?mode=' + encodeURIComponent(mode));
     }
     function studioImportFolder() {
       closeModal('importModal');
+      beginImportWaiting('请选择图片文件夹…');
       studioBridge('studio://import-folder');
     }
     function studioImportVideo() {
@@ -1217,6 +1227,7 @@
         showToast('请在桌面壳中导入视频并抽帧');
         return;
       }
+      beginImportWaiting('请选择视频文件…');
       studioBridge('studio://import-video?mode=' + encodeURIComponent(mode));
     }
     function openExportModal() { document.getElementById('exportModal').classList.remove('hidden'); }
@@ -1311,12 +1322,18 @@
       let detail;
       if (info.message) detail = info.message;
       else if (phase === 'video') detail = `视频抽帧 · ${name}` + (labeled ? ` · 已存 ${labeled} 张` : '');
+      else if (phase === 'scan') detail = `扫描文件夹 · ${name}`;
       else if (phase === 'json') detail = `读取标注 · ${name}`;
       else detail = `加载图像 · ${name}`;
-      if (!info.message && labeled > 0 && phase !== 'video') detail += ` · 已标注 ${labeled}`;
+      if (!info.message && labeled > 0 && phase !== 'video' && phase !== 'scan') detail += ` · 已标注 ${labeled}`;
       const detailEl = document.getElementById('importProgressDetail');
       const titleEl = document.getElementById('importProgressTitle');
-      if (phase === 'video' && titleEl) titleEl.textContent = '正在视频抽帧';
+      if (titleEl) {
+        if (phase === 'video') titleEl.textContent = '正在视频抽帧';
+        else if (phase === 'scan') titleEl.textContent = '正在扫描文件夹';
+        else if (phase === 'json') titleEl.textContent = '正在读取标注';
+        else titleEl.textContent = '正在导入素材';
+      }
       if (detailEl.textContent !== detail) detailEl.textContent = detail || '处理中…';
     }
 
