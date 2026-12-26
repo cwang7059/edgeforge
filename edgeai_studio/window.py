@@ -246,7 +246,7 @@ class ImportPayloadWorker(QThread):
             for i, p in enumerate(paths):
                 path = str(Path(p).resolve())
                 name = Path(path).name
-                boxes, names = load_sidecar_for_image(
+                boxes, names, qc_status = load_sidecar_for_image(
                     path, box_id_base=(i + 1) * 1000
                 )
                 phase = "json" if boxes else "image"
@@ -263,6 +263,7 @@ class ImportPayloadWorker(QThread):
                         "url": QUrl.fromLocalFile(path).toString(),
                         "boxes": boxes,
                         "hasLabel": bool(boxes),
+                        "status": qc_status,
                     }
                 )
                 done = i + 1
@@ -699,7 +700,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             for i, p in enumerate(paths):
                 path = str(Path(p).resolve())
                 name = Path(path).name
-                boxes, names = load_sidecar_for_image(
+                boxes, names, qc_status = load_sidecar_for_image(
                     path, box_id_base=(i + 1) * 1000
                 )
                 phase = "json" if boxes else "image"
@@ -716,6 +717,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                         "url": QUrl.fromLocalFile(path).toString(),
                         "boxes": boxes,
                         "hasLabel": bool(boxes),
+                        "status": qc_status,
                     }
                 )
                 done = i + 1

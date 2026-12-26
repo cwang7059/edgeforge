@@ -146,25 +146,37 @@ def _image_size(image_path: Path) -> tuple[float, float]:
     return 0.0, 0.0
 
 
+def checked_to_studio_status(checked: Any) -> str:
+    """Map LabelMe / AnyLabeling ``checked`` → studio QC status."""
+    if checked == "failed":
+        return "reject"
+    if checked is True or checked == "true" or checked == "True":
+        return "pass"
+    return "pending"
+
+
 def load_sidecar_for_image(
     image_path: str | Path, *, box_id_base: int = 1
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict], list[str], str]:
+    """Return (boxes, label_names, qc_status). Status comes from JSON ``checked`` only."""
     image = Path(image_path)
     path = sidecar_json_path(image)
     if path is None:
-        return [], []
+        return [], [], "pending"
     try:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return [], []
+        return [], [], "pending"
     if not isinstance(data, dict):
-        return [], []
+        return [], [], "pending"
     if not data.get("imageWidth") or not data.get("imageHeight"):
         w, h = _image_size(image)
         if w and h:
             data = {**data, "imageWidth": w, "imageHeight": h}
-    return shapes_to_studio_boxes(data, box_id_base=box_id_base)
+    boxes, names = shapes_to_studio_boxes(data, box_id_base=box_id_base)
+    status = checked_to_studio_status(data.get("checked"))
+    return boxes, names, status
 
 
 def _px(pct: float, total: float) -> float:

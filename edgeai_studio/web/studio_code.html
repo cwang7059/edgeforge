@@ -462,9 +462,9 @@
       </div>
 
       <div class="theme-panel flex items-center bg-[#0B0F17] p-0.5 rounded-lg border border-slate-800">
-        <button id="status-pending" onclick="setStatus('pending')" class="px-2 py-1 rounded-md bg-slate-700 text-white font-medium">未验收</button>
-        <button id="status-pass" onclick="setStatus('pass')" class="px-2 py-1 rounded-md text-slate-400 hover:text-emerald-400">✓ 合格 (1)</button>
-        <button id="status-reject" onclick="setStatus('reject')" class="px-2 py-1 rounded-md text-slate-400 hover:text-rose-400">✕ 不合格 (2)</button>
+        <button id="status-pending" onclick="setStatus('pending')" class="px-2 py-1 rounded-md bg-slate-700 text-white font-medium" title="标记为未验收">未验收</button>
+        <button id="status-pass" onclick="setStatus('pass')" class="px-2 py-1 rounded-md text-slate-400 hover:text-emerald-400" title="标记质检合格（快捷键 1）">✓ 合格 <kbd class="ml-0.5 text-[10px] opacity-60 font-mono">1</kbd></button>
+        <button id="status-reject" onclick="setStatus('reject')" class="px-2 py-1 rounded-md text-slate-400 hover:text-rose-400" title="标记质检不合格（快捷键 2）">✕ 不合格 <kbd class="ml-0.5 text-[10px] opacity-60 font-mono">2</kbd></button>
       </div>
     </div>
 
@@ -528,11 +528,12 @@
         <div class="p-2 border-b border-slate-800 space-y-2">
           <div class="flex items-center justify-between text-[11px]"><span class="font-medium">帧序列</span><span id="progressText" class="text-emerald-400 font-mono">0/0</span></div>
           <div class="w-full h-1 bg-slate-700 rounded-full overflow-hidden"><div id="progressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div></div>
+          <div id="qcStatusStat" class="text-[10px] text-slate-500 leading-relaxed">合格 0 · 不合格 0 · 未验收 0</div>
           <div class="grid grid-cols-4 gap-0.5 bg-black/20 p-0.5 rounded border border-slate-700/60 text-[10px]">
-            <button onclick="setFilter('all')" id="flt-all" class="py-1 rounded bg-slate-700 text-white">全</button>
-            <button onclick="setFilter('pending')" id="flt-pending" class="py-1 rounded text-slate-400">待</button>
-            <button onclick="setFilter('pass')" id="flt-pass" class="py-1 rounded text-slate-400">✓</button>
-            <button onclick="setFilter('reject')" id="flt-reject" class="py-1 rounded text-slate-400">✕</button>
+            <button onclick="setFilter('all')" id="flt-all" class="py-1 rounded bg-slate-700 text-white" title="全部">全</button>
+            <button onclick="setFilter('pending')" id="flt-pending" class="py-1 rounded text-slate-400" title="未验收">待</button>
+            <button onclick="setFilter('pass')" id="flt-pass" class="py-1 rounded text-slate-400" title="质检合格">✓</button>
+            <button onclick="setFilter('reject')" id="flt-reject" class="py-1 rounded text-slate-400" title="质检不合格">✕</button>
           </div>
         </div>
         <div id="thumbList" class="flex-1 overflow-y-auto p-2 space-y-2 scroll-smooth"></div>
@@ -1410,7 +1411,10 @@
           id: base + i + 1,
           shortName: String(f.name || '').slice(0, 12) || `img_${base + i + 1}`,
           fullName: f.name || f.path || `image_${base + i + 1}`,
-          status: boxes.length ? 'pass' : 'pending',
+          // 质检状态只认 JSON.checked；有框 ≠ 合格
+          status: (f.status === 'pass' || f.status === 'reject' || f.status === 'pending')
+            ? f.status
+            : 'pending',
           imgUrl: f.url || '',
           path: f.path || '',
           vlmText: '',
@@ -2064,9 +2068,11 @@
       const filtered = frames.filter(f => currentFilter === 'all' || f.status === currentFilter);
       document.getElementById('thumbList').innerHTML = filtered.map(f => {
         const idx = frames.indexOf(f), isActive = idx === currentIndex;
-        const badge = f.status === 'pass' ? '<span class="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px]">✓</span>'
-          : f.status === 'reject' ? '<span class="w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center text-[9px]">✕</span>'
-          : '<span class="w-2.5 h-2.5 rounded-full bg-slate-500/80"></span>';
+        const badge = f.status === 'pass'
+          ? '<span title="质检合格" class="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px]">✓</span>'
+          : f.status === 'reject'
+            ? '<span title="质检不合格" class="w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center text-[9px]">✕</span>'
+            : '<span title="未验收" class="w-2.5 h-2.5 rounded-full bg-slate-500/80"></span>';
         return `
           <div id="thumb-${idx}" onclick="selectFrame(${idx})" title="${f.fullName}" class="relative rounded-lg overflow-hidden cursor-pointer border-2 ${isActive ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-slate-800'}">
             <div class="relative aspect-[4/3] bg-[#1e2022]">${thumbMediaHtml(f, { stroke: 1.4 })}
@@ -2077,9 +2083,14 @@
           </div>`;
       }).join('');
 
-      const verified = frames.filter(f => f.status !== 'pending').length;
+      const nPass = frames.filter(f => f.status === 'pass').length;
+      const nReject = frames.filter(f => f.status === 'reject').length;
+      const nPending = frames.filter(f => f.status !== 'pass' && f.status !== 'reject').length;
+      const verified = nPass + nReject;
       document.getElementById('progressText').textContent = `${verified}/${frames.length}`;
       document.getElementById('progressBar').style.width = `${frames.length ? (verified/frames.length)*100 : 0}%`;
+      const qcStat = document.getElementById('qcStatusStat');
+      if (qcStat) qcStat.textContent = `合格 ${nPass} · 不合格 ${nReject} · 未验收 ${nPending}`;
       document.getElementById('pageIndicator').textContent = frames.length ? `${currentIndex + 1} / ${frames.length}` : '0 / 0';
       document.getElementById('currentFilePath').textContent = frames[currentIndex]?.fullName || '未导入样本';
       syncStatusButtons();
@@ -2152,12 +2163,22 @@
     }
     function prevImage() { if (currentIndex > 0) selectFrame(currentIndex - 1); }
     function nextImage() { if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1); }
-    function setStatus(s) { if (!frames.length) return; frames[currentIndex].status = s; renderThumbs(); }
+    function setStatus(s) {
+      if (!frames.length) return;
+      const next = (s === 'pass' || s === 'reject') ? s : 'pending';
+      frames[currentIndex].status = next;
+      renderThumbs();
+      const tip = next === 'pass' ? '已标记：合格' : next === 'reject' ? '已标记：不合格' : '已标记：未验收';
+      showToast(tip);
+    }
     function syncStatusButtons() {
       const s = frames[currentIndex]?.status || 'pending';
-      document.getElementById('status-pending').className = `px-2 py-1 rounded-md ${s==='pending' ? 'bg-slate-700 text-white font-medium' : 'text-slate-400'}`;
-      document.getElementById('status-pass').className = `px-2 py-1 rounded-md ${s==='pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400'}`;
-      document.getElementById('status-reject').className = `px-2 py-1 rounded-md ${s==='reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400'}`;
+      const pending = document.getElementById('status-pending');
+      const pass = document.getElementById('status-pass');
+      const reject = document.getElementById('status-reject');
+      if (pending) pending.className = `px-2 py-1 rounded-md ${s === 'pending' ? 'bg-slate-700 text-white font-medium' : 'text-slate-400 hover:text-white'}`;
+      if (pass) pass.className = `px-2 py-1 rounded-md ${s === 'pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-emerald-400'}`;
+      if (reject) reject.className = `px-2 py-1 rounded-md ${s === 'reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-rose-400'}`;
     }
     function setFilter(flt) {
       currentFilter = flt;
@@ -2376,7 +2397,7 @@
         else f.boxes = (f.boxes || []).concat(boxes);
         boxes.forEach(b => { if (b && b.label) labelNames.push(b.label); });
         boxCount += boxes.length;
-        if (boxes.length && f.status === 'pending') f.status = 'pass';
+        // 有框不自动合格：质检需人工点「合格 / 不合格」
         applied += 1;
       });
       mergeImportedLabels(labelNames, true);
