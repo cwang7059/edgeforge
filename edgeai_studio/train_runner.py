@@ -10,10 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from PyQt6.QtCore import QThread, pyqtSignal
+from edgeai_studio.paths import PRETRAINED_DIR, REPO_ROOT, USERDATA_DIR, WEIGHTS_DIR
+from edgeai_studio.workers.base import StudioWorker
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-_PRETRAINED_DIR = _REPO_ROOT / "userdata" / "pretrained"
+_REPO_ROOT = REPO_ROOT
+_PRETRAINED_DIR = PRETRAINED_DIR
+_WEIGHTS_DIR = WEIGHTS_DIR
 
 # 官方资源 + 国内常用加速镜像（按顺序尝试；校验文件大小防假成功）
 _WEIGHT_URLS: dict[str, list[str]] = {
@@ -48,11 +50,62 @@ class TrainRequest:
     export_onnx: bool = True
 
 
+def _is_weight_part(path: Path) -> bool:
+    """Match our ``name.pt.part`` and Ultralytics/HF ``.name.pt.<hash>.part``."""
+    n = path.name.lower()
+    if n.endswith(".pt.part"):
+        return True
+    if n.endswith(".part") and ".pt." in n:
+        return True
+    return False
+
+
+def cleanup_orphan_weight_parts() -> list[str]:
+    """Remove incomplete weight downloads under userdata and stray roots.
+
+    Downloads must land only in ``userdata/pretrained``; repo-root / cwd
+    ``*.part`` leftovers (including Ultralytics hash parts) are deleted.
+    """
+    removed: list[str] = []
+    scan_dirs = (
+        _PRETRAINED_DIR,
+        _WEIGHTS_DIR,
+        USERDATA_DIR,
+        _REPO_ROOT,
+        Path.cwd(),
+    )
+    seen: set[Path] = set()
+    for folder in scan_dirs:
+        try:
+            root = folder.resolve()
+        except OSError:
+            continue
+        if root in seen or not root.is_dir():
+            continue
+        seen.add(root)
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            continue
+        for path in children:
+            if not path.is_file():
+                continue
+            if not _is_weight_part(path):
+                continue
+            try:
+                path.unlink(missing_ok=True)
+                removed.append(str(path))
+            except OSError:
+                continue
+    return removed
+
+
 def _find_local_weights(name: str) -> Path | None:
-    """查找已有本地权重；忽略明显未下完的小文件。"""
+    """查找已有本地权重；忽略明显未下完的小文件。优先 userdata，不鼓励仓库根。"""
     candidates = (
         _PRETRAINED_DIR / name,
-        _REPO_ROOT / "userdata" / "weights" / name,
+        _WEIGHTS_DIR / name,
+        # 兼容历史误落位置（仅接受完整文件）
         _REPO_ROOT / name,
         Path.cwd() / name,
     )
@@ -75,7 +128,7 @@ def resolve_weights(pretrained: str) -> str:
     # yaml 结构：从零训，交给 Ultralytics
     if raw.lower().endswith(".yaml") or raw.lower().endswith(".yml"):
         name = Path(raw).name
-        for cand in (_PRETRAINED_DIR / name, _REPO_ROOT / name, Path(raw)):
+        for cand in (_PRETRAINED_DIR / name, Path(raw)):
             if cand.is_file():
                 return str(cand.resolve())
         return name
@@ -97,6 +150,8 @@ def ensure_local_weights(
     on_progress: Callable[[str, int], None] | None = None,
 ) -> str:
     """确保权重在 userdata/pretrained；缺失则按镜像列表下载（带进度）。"""
+    cleanup_orphan_weight_parts()
+
     raw = (pretrained or "yolov8n.pt").strip() or "yolov8n.pt"
     if raw.lower().endswith((".yaml", ".yml")):
         return resolve_weights(raw)
@@ -118,10 +173,18 @@ def ensure_local_weights(
     _PRETRAINED_DIR.mkdir(parents=True, exist_ok=True)
     dest = _PRETRAINED_DIR / name
     partial = dest.with_suffix(dest.suffix + ".part")
-    # 清掉仓库根目录可能残留的残缺下载
+    try:
+        partial.unlink(missing_ok=True)
+    except OSError:
+        pass
+    # 清掉仓库根 / cwd 残缺或完整误下（完整的也应迁到 pretrained，避免双份）
     for junk in (_REPO_ROOT / name, Path.cwd() / name):
         try:
-            if junk.is_file() and junk.stat().st_size < 1_000_000:
+            if not junk.is_file():
+                continue
+            if junk.resolve() == dest.resolve():
+                continue
+            if junk.stat().st_size < 1_000_000:
                 junk.unlink(missing_ok=True)
         except OSError:
             pass
@@ -345,26 +408,32 @@ def _parse_advanced(payload: dict, epochs: int) -> dict:
     return adv
 
 
-class TrainWorker(QThread):
+class TrainWorker(StudioWorker):
     """在后台线程跑 YOLO.train，经信号回传进度。"""
-
-    progress = pyqtSignal(dict)
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
 
     def __init__(self, request: TrainRequest, parent=None):
         super().__init__(parent)
         self._req = request
         self._t0 = 0.0
+        self._active_trainer = None
 
-    def run(self) -> None:
+    def execute(self) -> dict:
         self._t0 = time.time()
         try:
-            result = self._train()
+            return self._train()
         except Exception as exc:  # noqa: BLE001 — 统一回传界面
-            self.failed.emit(_friendly_train_error(exc))
+            raise RuntimeError(_friendly_train_error(exc)) from exc
+
+    def _raise_if_cancelled(self, trainer=None) -> None:
+        if not self.isInterruptionRequested():
             return
-        self.finished_ok.emit(result)
+        if trainer is not None:
+            try:
+                # Ultralytics：设 stop 后在 batch/epoch 边界退出
+                setattr(trainer, "stop", True)
+            except Exception:  # noqa: BLE001
+                pass
+        raise RuntimeError("训练已取消")
 
     def _emit_progress(
         self,
@@ -449,12 +518,14 @@ class TrainWorker(QThread):
                 slow_reason=msg,
             )
 
+        self._raise_if_cancelled()
         # 禁止把裸文件名交给 Ultralytics（会走 GitHub 慢下载且无界面提示）
         weights = ensure_local_weights(
             self._req.pretrained, on_progress=_weight_progress
         )
-        # 引导 ultralytics 缓存目录到我们的 pretrained，避免再次落到 cwd
-        os.environ.setdefault("YOLO_CONFIG_DIR", str(_REPO_ROOT / "userdata"))
+        # 引导 ultralytics 缓存目录到 userdata，避免再次落到 cwd / 仓库根
+        os.environ.setdefault("YOLO_CONFIG_DIR", str(USERDATA_DIR))
+        self._raise_if_cancelled()
         self._emit_progress(
             epoch=0,
             total=self._req.epochs,
@@ -467,6 +538,8 @@ class TrainWorker(QThread):
         _batch_last_emit = [0.0]
 
         def on_pretrain_routine_start(trainer) -> None:  # noqa: ARG001
+            worker._active_trainer = trainer
+            worker._raise_if_cancelled(trainer)
             worker._emit_progress(
                 epoch=0,
                 total=self._req.epochs,
@@ -476,6 +549,8 @@ class TrainWorker(QThread):
             )
 
         def on_train_start(trainer) -> None:
+            worker._active_trainer = trainer
+            worker._raise_if_cancelled(trainer)
             total = int(getattr(trainer, "epochs", self._req.epochs) or self._req.epochs)
             worker._emit_progress(
                 epoch=0,
@@ -486,6 +561,8 @@ class TrainWorker(QThread):
             )
 
         def on_train_epoch_start(trainer) -> None:
+            worker._active_trainer = trainer
+            worker._raise_if_cancelled(trainer)
             epoch = int(trainer.epoch) + 1
             total = int(trainer.epochs)
             worker._emit_progress(
@@ -497,6 +574,8 @@ class TrainWorker(QThread):
             )
 
         def on_train_batch_end(trainer) -> None:
+            worker._active_trainer = trainer
+            worker._raise_if_cancelled(trainer)
             # 首个 epoch 前给心跳，避免长时间无回调
             now = time.time()
             if now - _batch_last_emit[0] < 1.5:
@@ -527,6 +606,7 @@ class TrainWorker(QThread):
             )
 
         def on_train_epoch_end(trainer) -> None:
+            worker._raise_if_cancelled(trainer)
             epoch = int(trainer.epoch) + 1
             total = int(trainer.epochs)
             box_loss = None
@@ -546,6 +626,7 @@ class TrainWorker(QThread):
             )
 
         def on_fit_epoch_end(trainer) -> None:
+            worker._raise_if_cancelled(trainer)
             metrics = getattr(trainer, "metrics", None) or {}
             map50 = _metric(metrics, ("metrics/mAP50(B)", "metrics/mAP50"))
             recall = _metric(

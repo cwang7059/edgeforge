@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -11,14 +13,10 @@ from PyQt6.QtWebEngineCore import QWebEnginePage
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from edgeai_studio import __appname__, __version__
-from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_safe
-from edgeai_studio.bridge import (
-    call_js,
-    call_js_fn,
-    fetch_json,
-    wire_worker,
-)
+from edgeai_studio.bridge import call_js, call_js_fn
+from edgeai_studio.commands import KNOWN_COMMANDS
 from edgeai_studio.controllers import (
+    AiController,
     DeployController,
     ImportController,
     TrainController,
@@ -67,7 +65,6 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.menuBar().hide()
         self.statusBar().hide()
 
-        self._ai_worker: AutoLabelWorker | None = None
         self._labeling_wrapper = None
         self._studio_cmd_at: dict[str, float] = {}
 
@@ -83,6 +80,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.import_ctl = ImportController(self)
         self.train_ctl = TrainController(self)
         self.deploy_ctl = DeployController(self)
+        self.ai_ctl = AiController(self)
+        self._cmd_handlers = self._build_command_handlers()
 
         proto = Path(prototype_path) if prototype_path else DEFAULT_PROTOTYPE
         if not proto.is_file():
@@ -105,6 +104,52 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         QtGui.QShortcut(
             QtGui.QKeySequence("F5"), self, activated=self.reload_prototype
         )
+
+    def _build_command_handlers(self) -> dict[str, Callable[[QUrl | None], None]]:
+        """studio:// cmd → handler。与 ``commands.STUDIO_COMMANDS`` 同步维护。"""
+
+        def _mode(url: QUrl | None) -> str:
+            if url is None:
+                return "replace"
+            return QtCore.QUrlQuery(url).queryItemValue("mode") or "replace"
+
+        def _page(url: QUrl | None) -> None:
+            section = ""
+            if url is not None:
+                section = (url.path() or "").lstrip("/").lower()
+            if section in ("dataset", "train", "deploy", "annotate"):
+                self.show_section(section)
+
+        return {
+            "minimize": lambda _url: self.showMinimized(),
+            "maximize": lambda _url: self.toggle_maximize(),
+            "restore": lambda _url: self.toggle_maximize(),
+            "close": lambda _url: self.close(),
+            "reload": lambda _url: self.reload_prototype(),
+            "annotate": lambda _url: self.show_annotate(),
+            "dataset": lambda _url: self.show_section("dataset"),
+            "train": lambda _url: self.show_section("train"),
+            "deploy": lambda _url: self.show_section("deploy"),
+            "page": _page,
+            "import-images": lambda url: self.import_ctl.import_images(_mode(url)),
+            "import-folder": lambda _url: self.import_ctl.import_folder(),
+            "import-video": lambda url: self.import_ctl.import_video(_mode(url)),
+            "pick-train-dataset": lambda _url: self.train_ctl.pick_train_dataset(),
+            "start-train": lambda _url: self.train_ctl.start_train(),
+            "save-labels": lambda _url: self.train_ctl.save_labels(),
+            "export-yolo": lambda _url: self.train_ctl.export_yolo(),
+            "gpu-status": lambda _url: self.train_ctl.push_gpu_status(force=True),
+            "fix-train-env": lambda _url: self.train_ctl.fix_train_env(auto=False),
+            "cancel-fix-train-env": lambda _url: self.train_ctl.cancel_fix_train_env(),
+            "open-path": lambda _url: self.train_ctl.open_train_artifact_dir(),
+            "open-train-dir": lambda _url: self.train_ctl.open_train_artifact_dir(),
+            "devices-load": lambda _url: self.deploy_ctl.push_devices(),
+            "devices-save": lambda _url: self.deploy_ctl.save_devices_from_ui(),
+            "device-probe": lambda _url: self.deploy_ctl.probe_device_from_ui(),
+            "deploy-start": lambda _url: self.deploy_ctl.start_deploy(),
+            "ai-models": lambda _url: self.ai_ctl.push_models(),
+            "ai-run": lambda _url: self.ai_ctl.start_infer(),
+        }
 
     def show_section(self, section: str):
         if section == "annotate":
@@ -207,72 +252,18 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def handle_studio_command(self, cmd: str, url: QUrl | None = None):
         # 主框架 + iframe 双通道可能连发；短时去重
-        import time as _time
-
-        now = _time.monotonic()
+        now = time.monotonic()
         last = self._studio_cmd_at.get(cmd, 0.0)
         if now - last < 0.35 and cmd not in {"minimize", "maximize", "restore", "close"}:
             return
         self._studio_cmd_at[cmd] = now
 
-        if cmd == "minimize":
-            self.showMinimized()
-        elif cmd in ("maximize", "restore"):
-            self.toggle_maximize()
-        elif cmd == "close":
-            self.close()
-        elif cmd == "annotate":
-            self.show_annotate()
-        elif cmd in ("dataset", "train", "deploy"):
-            self.show_section(cmd)
-        elif cmd == "page":
-            section = ""
-            if url is not None:
-                section = (url.path() or "").lstrip("/").lower()
-            if section in ("dataset", "train", "deploy", "annotate"):
-                self.show_section(section)
-        elif cmd == "import-images":
-            mode = "replace"
-            if url is not None:
-                mode = QtCore.QUrlQuery(url).queryItemValue("mode") or "replace"
-            self.import_ctl.import_images(mode)
-        elif cmd == "import-folder":
-            self.import_ctl.import_folder()
-        elif cmd == "import-video":
-            mode = "replace"
-            if url is not None:
-                mode = QtCore.QUrlQuery(url).queryItemValue("mode") or "replace"
-            self.import_ctl.import_video(mode)
-        elif cmd == "pick-train-dataset":
-            self.train_ctl.pick_train_dataset()
-        elif cmd == "start-train":
-            self.train_ctl.start_train()
-        elif cmd == "save-labels":
-            self.train_ctl.save_labels()
-        elif cmd == "export-yolo":
-            self.train_ctl.export_yolo()
-        elif cmd == "ai-models":
-            self.push_ai_models()
-        elif cmd == "ai-run":
-            self.start_ai_infer()
-        elif cmd == "gpu-status":
-            self.train_ctl.push_gpu_status(force=True)
-        elif cmd == "fix-train-env":
-            self.train_ctl.fix_train_env(auto=False)
-        elif cmd == "cancel-fix-train-env":
-            self.train_ctl.cancel_fix_train_env()
-        elif cmd == "devices-load":
-            self.deploy_ctl.push_devices()
-        elif cmd == "devices-save":
-            self.deploy_ctl.save_devices_from_ui()
-        elif cmd == "device-probe":
-            self.deploy_ctl.probe_device_from_ui()
-        elif cmd == "deploy-start":
-            self.deploy_ctl.start_deploy()
-        elif cmd in ("open-path", "open-train-dir"):
-            self.train_ctl.open_train_artifact_dir()
-        elif cmd == "reload":
-            self.reload_prototype()
+        handler = self._cmd_handlers.get(cmd)
+        if handler is None:
+            if cmd not in KNOWN_COMMANDS:
+                print(f"[Studio] unknown studio://{cmd}")
+            return
+        handler(url)
 
     def _call_js_switch_page(self, page_id: str):
         call_js_fn(self.view.page(), "switchPage", page_id, True)
@@ -284,105 +275,10 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def _on_prototype_loaded(self, ok: bool):
         if ok:
-            # 启动时只探测，不自动下载体量大的 CUDA torch；进入训练页再自动修复
+            # 启动时清孤儿权重 .part，只探测 GPU，不自动下载体量大的 CUDA torch
+            self.train_ctl.cleanup_weight_parts()
             self.train_ctl.push_gpu_status(maybe_auto_fix=False)
             self.deploy_ctl.push_devices()
-
-    def push_ai_models(self):
-        """Push AnyLabeling one-shot detection models into the HTML select."""
-        payload = run_list_models_safe()
-        self._call_js("onAIModelsListed", payload)
-
-    def start_ai_infer(self):
-        if self._ai_worker is not None and self._ai_worker.isRunning():
-            self._call_js(
-                "onAIInferResult",
-                {"ok": False, "message": "正在推理，请稍候…"},
-            )
-            return
-        fetch_json(
-            self.view.page(),
-            "getAIInferPayload",
-            self._on_ai_infer_payload_json,
-            on_error=lambda msg: self._call_js(
-                "onAIInferResult", {"ok": False, "message": msg}
-            ),
-        )
-
-    def _on_ai_infer_payload_json(self, payload):
-        if not payload or not isinstance(payload, dict):
-            self._call_js(
-                "onAIInferResult",
-                {"ok": False, "message": "没有可推理的数据"},
-            )
-            return
-        config_file = str(payload.get("config_file") or "").strip()
-        paths = [str(p) for p in (payload.get("paths") or []) if p]
-        if not config_file:
-            self._call_js(
-                "onAIInferResult",
-                {"ok": False, "message": "请先选择 AI 模型"},
-            )
-            return
-        if not paths:
-            self._call_js(
-                "onAIInferResult",
-                {"ok": False, "message": "请先用壳导入本地图像后再预标"},
-            )
-            return
-        conf = payload.get("conf")
-        try:
-            conf = float(conf) if conf is not None else 0.5
-        except (TypeError, ValueError):
-            conf = 0.5
-        replace = bool(payload.get("replace", True))
-        worker = AutoLabelWorker(
-            config_file=config_file,
-            paths=paths,
-            conf=conf,
-            replace=replace,
-            parent=self,
-        )
-        worker.status.connect(self._on_ai_status)
-        self._call_js(
-            "onAIInferProgress",
-            {
-                "status": "start",
-                "message": "开始 AI 预标…",
-                "current": 0,
-                "total": len(paths),
-            },
-        )
-        self._ai_worker = wire_worker(
-            worker,
-            on_progress=self._on_ai_progress,
-            on_ok=self._on_ai_ok,
-            on_failed=self._on_ai_failed,
-            on_finished=self._on_ai_thread_finished,
-        )
-
-    def _on_ai_status(self, message: str):
-        self._call_js(
-            "onAIInferProgress",
-            {"status": "status", "message": message or ""},
-        )
-
-    def _on_ai_progress(self, info: dict):
-        self._call_js("onAIInferProgress", info or {})
-
-    def _on_ai_ok(self, result: dict):
-        payload = dict(result or {})
-        payload["ok"] = True
-        self._call_js("onAIInferResult", payload)
-
-    def _on_ai_failed(self, message: str):
-        self._call_js(
-            "onAIInferResult",
-            {"ok": False, "message": f"AI 预标失败：{message}"},
-        )
-
-    def _on_ai_thread_finished(self):
-        self._ai_worker = None
 
     def _call_js(self, fn: str, payload: dict | None = None):
         call_js(self.view.page(), fn, payload)

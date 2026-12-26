@@ -6,10 +6,11 @@ import os
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QImage
 
 from edgeai_studio.label_io import _image_size, shapes_to_studio_boxes
+from edgeai_studio.workers.base import StudioWorker
 
 # One-shot detectors that need no interactive marks / text prompts.
 _ONESHOT_TYPES = {
@@ -141,12 +142,9 @@ def _shapes_to_studio(
     return boxes, labels
 
 
-class AutoLabelWorker(QThread):
+class AutoLabelWorker(StudioWorker):
     """Load AnyLabeling model (download if needed) and run inference off UI thread."""
 
-    progress = pyqtSignal(dict)
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
     status = pyqtSignal(str)
 
     def __init__(
@@ -164,13 +162,11 @@ class AutoLabelWorker(QThread):
         self._conf = float(conf)
         self._replace = bool(replace)
 
-    def run(self) -> None:
+    def execute(self) -> dict:
         try:
-            result = self._run()
+            return self._run()
         except Exception as exc:  # noqa: BLE001
-            self.failed.emit(_friendly_infer_error(exc))
-            return
-        self.finished_ok.emit(result)
+            raise RuntimeError(_friendly_infer_error(exc)) from exc
 
     def _on_download_progress(self, downloaded: int, total: int) -> None:
         downloaded = max(0, int(downloaded or 0))
@@ -248,6 +244,8 @@ class AutoLabelWorker(QThread):
         seen: set[str] = set()
         total = len(self._paths)
         for i, path in enumerate(self._paths):
+            if self.isInterruptionRequested():
+                raise RuntimeError("已取消 AI 预标")
             name = Path(path).name
             self.status.emit(f"推理中 ({i + 1}/{total})：{name}")
             infer_pct = int((i / total) * 100) if total else 0

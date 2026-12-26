@@ -14,7 +14,11 @@ from edgeai_studio.gpu_env import clear_gpu_env_cache, probe_gpu_env
 from edgeai_studio.paths import REPO_ROOT, TRAIN_RUNS_DIR
 from edgeai_studio.train_dataset import inspect_train_dataset
 from edgeai_studio.train_env_bootstrap import plan_from_probe, request_cancel
-from edgeai_studio.train_runner import TrainWorker, parse_train_request
+from edgeai_studio.train_runner import (
+    TrainWorker,
+    cleanup_orphan_weight_parts,
+    parse_train_request,
+)
 from edgeai_studio.workers import (
     ExportYoloWorker,
     FixTrainEnvWorker,
@@ -348,18 +352,47 @@ class TrainController:
             },
         )
 
+    def cleanup_weight_parts(self) -> None:
+        """Drop incomplete pretrained downloads (repo root / userdata)."""
+        removed = cleanup_orphan_weight_parts()
+        if removed:
+            print(f"[Studio] cleaned {len(removed)} orphan weight .part file(s)")
+
+    def _stop_train_worker(self, *, wait_ms: int = 8000) -> None:
+        """Prefer cooperative cancel; terminate only as last resort."""
+        worker = self._train_worker
+        if worker is None:
+            return
+        if not worker.isRunning():
+            self._train_worker = None
+            return
+        print("[Studio] requesting TrainWorker interruption")
+        try:
+            worker.requestInterruption()
+            trainer = getattr(worker, "_active_trainer", None)
+            if trainer is not None:
+                try:
+                    setattr(trainer, "stop", True)
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001
+            pass
+        if worker.wait(wait_ms):
+            self._train_worker = None
+            return
+        print("[Studio] TrainWorker still running — terminate as last resort")
+        try:
+            worker.terminate()
+            worker.wait(2000)
+        except Exception:  # noqa: BLE001
+            pass
+        self._train_worker = None
+
     def start_train(self):
         print("[Studio] start_train requested")
         if self._train_worker is not None and self._train_worker.isRunning():
-            # 允许强制重启卡住的任务
-            print("[Studio] terminating previous TrainWorker")
-            try:
-                self._train_worker.requestInterruption()
-            except Exception:  # noqa: BLE001
-                pass
-            self._train_worker.terminate()
-            self._train_worker.wait(2000)
-            self._train_worker = None
+            # 允许强制重启卡住的任务（先协作取消）
+            self._stop_train_worker()
         # 立刻回写准备态，避免等 getTrainRequest / 探卡期间界面空白
         self._emit_train_starting(message="正在读取训练参数…")
         fetch_json(
