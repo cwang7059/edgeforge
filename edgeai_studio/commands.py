@@ -109,6 +109,18 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         "io",
         js_ok="onExportedDatasetUseResult",
     ),
+    CommandSpec(
+        "datasets-preview",
+        "预览历史导出标注框 (?path=)",
+        "io",
+        js_ok="onExportedDatasetPreview",
+    ),
+    CommandSpec(
+        "datasets-load",
+        "载入历史导出到标注工作台 (?path=)",
+        "io",
+        js_ok="onExportedDatasetLoadResult",
+    ),
     # train
     CommandSpec(
         "pick-train-dataset",

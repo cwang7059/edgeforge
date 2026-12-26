@@ -156,6 +156,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "datasets-list": lambda url: self.label_io_ctl.list_exported_datasets(url),
             "datasets-delete": lambda url: self.label_io_ctl.delete_exported_dataset(url),
             "datasets-use": lambda url: self.label_io_ctl.use_exported_dataset(url),
+            "datasets-preview": lambda url: self.label_io_ctl.preview_exported_dataset(url),
+            "datasets-load": lambda url: self.label_io_ctl.load_exported_dataset(url),
             "gpu-status": lambda _url: self.train_ctl.push_gpu_status(force=True),
             "fix-train-env": lambda _url: self.train_ctl.fix_train_env(auto=False),
             "cancel-fix-train-env": lambda _url: self.train_ctl.cancel_fix_train_env(),

@@ -190,9 +190,11 @@ function onExportedDatasetsListed(info) {
           <div class="text-[12px] text-slate-400">图像 ${ds.image_count || 0} · 标签 ${ds.label_count || 0}${classes ? ` · ${ _escDs(classes + more)}` : ''}</div>
           <div class="text-[10px] font-mono text-slate-500 truncate" title="${_escDs(root)}">${_escDs(root)}</div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-emerald-600/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-600/25 transition" onclick="previewExportedDataset(decodeURIComponent('${encYaml}'))">预览标注</button>
           <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition" onclick="studioBridge('studio://open-path?path=' + '${encRoot}')">打开</button>
           <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-blue-600/20 border border-blue-500/40 text-blue-400 hover:bg-blue-600/30 transition" onclick="useExportedDataset(decodeURIComponent('${encYaml}'))">用于训练</button>
+          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-violet-600/15 border border-violet-500/30 text-violet-300 hover:bg-violet-600/25 transition" data-ds-yaml="${encYaml}" data-ds-name="${_escDs(ds.name)}" onclick="loadExportedDatasetToWorkbench(decodeURIComponent(this.dataset.dsYaml), this.dataset.dsName)">载入工作台</button>
           <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-rose-600/15 border border-rose-500/30 text-rose-400 hover:bg-rose-600/25 transition" data-ds-root="${encRoot}" data-ds-name="${_escDs(ds.name)}" onclick="deleteExportedDataset(decodeURIComponent(this.dataset.dsRoot), this.dataset.dsName)">删除</button>
         </div>
       </div>`;
@@ -251,6 +253,101 @@ async function deleteExportedDataset(path, name) {
 
 function onExportedDatasetDeleted(info) {
   showToast((info && info.message) || (info && info.ok ? '已删除' : '删除失败'));
+}
+
+let _previewDatasetPath = '';
+
+function previewExportedDataset(path) {
+  const p = String(path || '').trim();
+  if (!p) return;
+  _previewDatasetPath = p;
+  const modal = document.getElementById('datasetPreviewModal');
+  const grid = document.getElementById('datasetPreviewGrid');
+  const title = document.getElementById('datasetPreviewTitle');
+  const meta = document.getElementById('datasetPreviewMeta');
+  if (title) title.textContent = '标注预览';
+  if (meta) meta.textContent = '正在解析 YOLO 标签…';
+  if (grid) grid.innerHTML = '<div class="col-span-full py-10 text-center text-slate-500 text-[13px]">加载中…</div>';
+  if (modal) modal.classList.remove('hidden');
+  studioBridge(`studio://datasets-preview?path=${encodeURIComponent(p)}&limit=48`);
+}
+
+function closeDatasetPreviewModal() {
+  closeModal('datasetPreviewModal');
+  _previewDatasetPath = '';
+}
+
+function onExportedDatasetPreview(info) {
+  const grid = document.getElementById('datasetPreviewGrid');
+  const title = document.getElementById('datasetPreviewTitle');
+  const meta = document.getElementById('datasetPreviewMeta');
+  if (!info || !info.ok) {
+    if (meta) meta.textContent = (info && info.message) || '预览失败';
+    if (grid) grid.innerHTML = `<div class="col-span-full py-10 text-center text-rose-400 text-[13px]">${(info && info.message) || '预览失败'}</div>`;
+    return;
+  }
+  if (title) title.textContent = info.name || '标注预览';
+  const shown = info.shown || (info.files || []).length;
+  const total = info.total || shown;
+  const boxN = (info.files || []).reduce((a, f) => a + ((f.boxes && f.boxes.length) || 0), 0);
+  if (meta) {
+    meta.textContent = info.truncated
+      ? `显示前 ${shown} / 共 ${total} 张 · ${boxN} 框 · 可「载入工作台」查看全部`
+      : `${shown} 张 · ${boxN} 框`;
+  }
+  if (!grid) return;
+  const files = info.files || [];
+  if (!files.length) {
+    grid.innerHTML = '<div class="col-span-full py-10 text-center text-slate-500 text-[13px]">没有样本</div>';
+    return;
+  }
+  grid.innerHTML = files.map((f, idx) => {
+    const frame = {
+      imgUrl: f.url || '',
+      boxes: Array.isArray(f.boxes) ? f.boxes : [],
+    };
+    const media = (typeof thumbMediaHtml === 'function')
+      ? thumbMediaHtml(frame, { stroke: 1.1 })
+      : `<img src="${_escDs(f.url)}" class="w-full h-full object-fill"/>`;
+    const n = (f.boxes && f.boxes.length) || 0;
+    return `
+      <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg overflow-hidden">
+        <div class="relative aspect-[4/3] bg-[#1e2022]">${media}
+          ${n ? `<div class="absolute top-1 left-1 px-1 rounded bg-black/65 text-[9px] font-mono text-slate-200 z-[1]">${n}框</div>` : ''}
+        </div>
+        <div class="p-2 font-mono text-[11px] text-slate-400 truncate">${_escDs(f.name || `img_${idx + 1}`)}</div>
+      </div>`;
+  }).join('');
+}
+
+function loadExportedDatasetFromPreview() {
+  if (!_previewDatasetPath) return;
+  loadExportedDatasetToWorkbench(_previewDatasetPath, '');
+}
+
+async function loadExportedDatasetToWorkbench(path, name) {
+  const p = String(path || '').trim();
+  if (!p) return;
+  const label = name || p;
+  const hasFrames = typeof frames !== 'undefined' && Array.isArray(frames) && frames.length > 0;
+  if (hasFrames) {
+    const ok = await studioConfirm(
+      `载入「${label}」将替换当前工作台样本与标注框。\n未导出的当前修改可能丢失，是否继续？`,
+      { title: '载入历史标注', okText: '替换并载入', cancelText: '取消', danger: true }
+    );
+    if (!ok) return;
+  }
+  showToast('正在载入历史标注…');
+  studioBridge(`studio://datasets-load?path=${encodeURIComponent(p)}&mode=replace`);
+}
+
+function onExportedDatasetLoadResult(info) {
+  if (!info || !info.ok) {
+    showToast((info && info.message) || '载入失败');
+    return;
+  }
+  closeDatasetPreviewModal();
+  showToast(info.message || '已载入');
 }
 
 function renderDatasetGrid() {

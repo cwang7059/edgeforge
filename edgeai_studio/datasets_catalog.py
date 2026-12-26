@@ -10,6 +10,157 @@ from typing import Any
 from edgeai_studio.paths import DATASETS_DIR
 from edgeai_studio.train_dataset import inspect_train_dataset
 
+_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+
+def _file_url(path: Path) -> str:
+    """Build file:// URL without requiring Qt (controller may rehydrate if needed)."""
+    try:
+        from PyQt6.QtCore import QUrl
+
+        return QUrl.fromLocalFile(str(path)).toString()
+    except Exception:  # noqa: BLE001
+        resolved = path.resolve().as_posix()
+        if resolved.startswith("/"):
+            return "file://" + resolved
+        return "file:///" + resolved
+
+
+def _ensure_under_datasets(path: str | Path) -> Path:
+    """Resolve path and require it under DATASETS_DIR (file or dir)."""
+    raw = str(path or "").strip()
+    if not raw:
+        raise ValueError("缺少路径")
+    target = Path(raw).expanduser().resolve()
+    base = DATASETS_DIR.resolve()
+    try:
+        target.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("只能访问 userdata/datasets/ 下的导出数据集") from exc
+    return target
+
+
+def _yolo_line_to_box(
+    line: str, class_names: list[str], box_id: int
+) -> dict[str, Any] | None:
+    parts = line.strip().split()
+    if len(parts) < 5:
+        return None
+    try:
+        cid = int(float(parts[0]))
+        cx, cy, nw, nh = (float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4]))
+    except ValueError:
+        return None
+    if nw <= 0 or nh <= 0:
+        return None
+    label = (
+        class_names[cid]
+        if 0 <= cid < len(class_names)
+        else f"class_{cid}"
+    )
+    x = (cx - nw / 2.0) * 100.0
+    y = (cy - nh / 2.0) * 100.0
+    w = nw * 100.0
+    h = nh * 100.0
+    return {
+        "id": box_id,
+        "type": "rect",
+        "x": max(0.0, min(100.0, x)),
+        "y": max(0.0, min(100.0, y)),
+        "w": max(0.0, min(100.0, w)),
+        "h": max(0.0, min(100.0, h)),
+        "label": label,
+        "visible": True,
+    }
+
+
+def load_yolo_dataset_frames(
+    path: str | Path,
+    *,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Parse a YOLO export into Studio import-compatible files (with boxes)."""
+    try:
+        target = _ensure_under_datasets(path)
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc), "files": [], "labels": []}
+
+    try:
+        info = inspect_train_dataset(target if target.is_file() else target)
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc), "files": [], "labels": []}
+
+    images_dir = Path(info.train_images_dir)
+    labels_dir = Path(info.labels_dir)
+    class_names = list(info.class_names or ())
+    if not images_dir.is_dir():
+        return {
+            "ok": False,
+            "message": f"找不到图片目录：{images_dir}",
+            "files": [],
+            "labels": class_names,
+        }
+
+    try:
+        images = sorted(
+            p
+            for p in images_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in _IMAGE_EXTS
+        )
+    except OSError as exc:
+        return {
+            "ok": False,
+            "message": f"读取图片失败：{exc}",
+            "files": [],
+            "labels": class_names,
+        }
+
+    total = len(images)
+    cap = limit if limit is not None else total
+    cap = max(0, min(int(cap), total))
+    images = images[:cap] if limit is not None else images
+
+    files: list[dict[str, Any]] = []
+    box_seq = 1
+    for img in images:
+        lbl = labels_dir / f"{img.stem}.txt"
+        boxes: list[dict[str, Any]] = []
+        if lbl.is_file():
+            try:
+                text = lbl.read_text(encoding="utf-8")
+            except OSError:
+                text = ""
+            for raw in text.splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                box = _yolo_line_to_box(line, class_names, box_seq)
+                if box:
+                    boxes.append(box)
+                    box_seq += 1
+        files.append(
+            {
+                "name": img.name,
+                "path": str(img.resolve()),
+                "url": _file_url(img.resolve()),
+                "boxes": boxes,
+                "status": "pending",
+            }
+        )
+
+    return {
+        "ok": True,
+        "message": f"已解析 {len(files)} / {total} 张",
+        "name": info.display_name,
+        "root": info.root,
+        "data_yaml": info.data_yaml,
+        "total": total,
+        "shown": len(files),
+        "truncated": limit is not None and total > len(files),
+        "files": files,
+        "labels": class_names,
+    }
+
 
 def _mtime_iso(path: Path) -> str:
     try:
@@ -85,26 +236,22 @@ def list_exported_datasets(*, limit: int = 200) -> list[dict[str, Any]]:
 
 def delete_exported_dataset(path: str | Path) -> dict[str, Any]:
     """Delete a dataset folder only if it lives under DATASETS_DIR."""
-    raw = str(path or "").strip()
-    if not raw:
-        return {"ok": False, "message": "缺少路径"}
     try:
-        target = Path(raw).expanduser().resolve()
-    except OSError as exc:
-        return {"ok": False, "message": f"路径无效：{exc}"}
+        target = _ensure_under_datasets(path)
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc)}
+
+    # Allow data.yaml path → delete its parent dataset root
+    if target.is_file():
+        target = target.parent
 
     base = DATASETS_DIR.resolve()
-    try:
-        target.relative_to(base)
-    except ValueError:
-        return {"ok": False, "message": "只能删除 userdata/datasets/ 下的导出数据集"}
-
+    if target == base:
+        return {"ok": False, "message": "不能删除 datasets 根目录"}
     if not target.exists():
         return {"ok": False, "message": "目录不存在（可能已删除）"}
     if not target.is_dir():
         return {"ok": False, "message": "目标不是目录"}
-    if target == base:
-        return {"ok": False, "message": "不能删除 datasets 根目录"}
 
     try:
         shutil.rmtree(target)

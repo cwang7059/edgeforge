@@ -12,6 +12,7 @@ from edgeai_studio.bridge import fetch_json, wire_worker
 from edgeai_studio.datasets_catalog import (
     delete_exported_dataset,
     list_exported_datasets,
+    load_yolo_dataset_frames,
 )
 from edgeai_studio.history_db import append_event
 from edgeai_studio.train_dataset import inspect_train_dataset
@@ -292,5 +293,59 @@ class LabelIoController:
                 "ok": True,
                 "message": f"已选用数据集：{info.display_name}",
                 "dataset": payload,
+            },
+        )
+
+    def preview_exported_dataset(self, url: QUrl | None = None) -> None:
+        path = ""
+        limit = 48
+        if url is not None:
+            q = QUrlQuery(url)
+            path = unquote((q.queryItemValue("path") or "").strip())
+            raw = (q.queryItemValue("limit") or "").strip()
+            if raw.isdigit():
+                limit = max(1, min(int(raw), 200))
+        result = load_yolo_dataset_frames(path, limit=limit)
+        self.host._call_js("onExportedDatasetPreview", result)
+
+    def load_exported_dataset(self, url: QUrl | None = None) -> None:
+        path = ""
+        mode = "replace"
+        if url is not None:
+            q = QUrlQuery(url)
+            path = unquote((q.queryItemValue("path") or "").strip())
+            mode = (q.queryItemValue("mode") or "replace").strip() or "replace"
+        result = load_yolo_dataset_frames(path, limit=None)
+        if not result.get("ok"):
+            self.host._call_js(
+                "onExportedDatasetLoadResult",
+                {
+                    "ok": False,
+                    "message": result.get("message") or "载入失败",
+                },
+            )
+            return
+        files = result.get("files") or []
+        if not files:
+            self.host._call_js(
+                "onExportedDatasetLoadResult",
+                {"ok": False, "message": "该导出没有可载入的图像"},
+            )
+            return
+        # 复用导入回调：带框进入工作台
+        self.host._call_js(
+            "onStudioImagesImported",
+            {
+                "mode": mode if mode in ("replace", "append") else "replace",
+                "files": files,
+                "labels": result.get("labels") or [],
+            },
+        )
+        self.host._call_js(
+            "onExportedDatasetLoadResult",
+            {
+                "ok": True,
+                "message": f"已载入标注数据：{result.get('name') or ''}（{len(files)} 张）",
+                "count": len(files),
             },
         )
