@@ -368,19 +368,46 @@ class TrainController:
             if metrics.get(key) is not None:
                 summary_bits.append(f"{key}={metrics.get(key)}")
                 break
-        append_event(
-            kind="train",
-            title=f"训练完成 · {run_name}",
-            summary=" · ".join(summary_bits) if summary_bits else str(payload.get("message") or "训练完成"),
-            status="ok",
-            detail={
-                "run_name": payload.get("run_name") or "",
-                "display_name": payload.get("display_name") or "",
-                "device": payload.get("device") or "",
-                "metrics": metrics,
-            },
-            path=str(save_dir or ""),
-        )
+        try:
+            from edgeai_studio.studio_tasks import get_current_task, link_path_to_current
+
+            cur = get_current_task()
+            if save_dir:
+                link_path_to_current("train", str(save_dir))
+            append_event(
+                kind="train",
+                title=f"训练完成 · {run_name}"
+                + (f" · {cur['name']}" if cur else ""),
+                summary=" · ".join(summary_bits)
+                if summary_bits
+                else str(payload.get("message") or "训练完成"),
+                status="ok",
+                detail={
+                    "run_name": payload.get("run_name") or "",
+                    "display_name": payload.get("display_name") or "",
+                    "device": payload.get("device") or "",
+                    "metrics": metrics,
+                    "task_id": (cur or {}).get("id") or "",
+                    "task_name": (cur or {}).get("name") or "",
+                },
+                path=str(save_dir or ""),
+            )
+        except Exception:  # noqa: BLE001
+            append_event(
+                kind="train",
+                title=f"训练完成 · {run_name}",
+                summary=" · ".join(summary_bits)
+                if summary_bits
+                else str(payload.get("message") or "训练完成"),
+                status="ok",
+                detail={
+                    "run_name": payload.get("run_name") or "",
+                    "display_name": payload.get("display_name") or "",
+                    "device": payload.get("device") or "",
+                    "metrics": metrics,
+                },
+                path=str(save_dir or ""),
+            )
         self.host._call_js("onTrainFinished", info)
 
     def _on_train_failed(self, message: str):

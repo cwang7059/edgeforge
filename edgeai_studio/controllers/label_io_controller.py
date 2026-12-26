@@ -195,18 +195,40 @@ class LabelIoController:
         image_count = int(info.get("image_count") or 0)
         label_count = int(info.get("label_count") or 0)
         message = str(info.get("message") or "YOLO 导出完成")
-        append_event(
-            kind="annotate_export",
-            title="导出 YOLO 工程",
-            summary=message,
-            status="ok",
-            detail={
-                "image_count": image_count,
-                "label_count": label_count,
-                "data_yaml": str(info.get("data_yaml") or ""),
-            },
-            path=root,
-        )
+        try:
+            from edgeai_studio.studio_tasks import get_current_task, link_path_to_current
+
+            cur = get_current_task()
+            if root:
+                link_path_to_current("dataset", root)
+            append_event(
+                kind="annotate_export",
+                title="导出 YOLO 工程"
+                + (f" · {cur['name']}" if cur else ""),
+                summary=message,
+                status="ok",
+                detail={
+                    "image_count": image_count,
+                    "label_count": label_count,
+                    "data_yaml": str(info.get("data_yaml") or ""),
+                    "task_id": (cur or {}).get("id") or "",
+                    "task_name": (cur or {}).get("name") or "",
+                },
+                path=root,
+            )
+        except Exception:  # noqa: BLE001
+            append_event(
+                kind="annotate_export",
+                title="导出 YOLO 工程",
+                summary=message,
+                status="ok",
+                detail={
+                    "image_count": image_count,
+                    "label_count": label_count,
+                    "data_yaml": str(info.get("data_yaml") or ""),
+                },
+                path=root,
+            )
         # 数据集绑定放进同一回调，避免与 onTrainDatasetPicked 竞态
         self.host._call_js(
             "onExportYoloResult",

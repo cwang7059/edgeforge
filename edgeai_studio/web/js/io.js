@@ -187,10 +187,12 @@ function onExportedDatasetsListed(info) {
             <span class="text-[10px] ${ok ? 'text-emerald-400' : 'text-amber-400'}">${ok ? '可用' : '需检查'}</span>
             <span class="text-[11px] text-slate-500 ml-auto">${time}</span>
           </div>
-          <div class="text-[12px] text-slate-400">图像 ${ds.image_count || 0} · 标签 ${ds.label_count || 0}${classes ? ` · ${ _escDs(classes + more)}` : ''}</div>
+          <div class="text-[12px] text-slate-400">图像 ${ds.image_count || 0} · 标签 ${ds.label_count || 0}${ds.size_label ? ` · ${ _escDs(ds.size_label)}` : ''}${classes ? ` · ${ _escDs(classes + more)}` : ''}</div>
+          ${ds.note ? `<div class="text-[11px] text-slate-500 truncate">${_escDs(ds.note)}</div>` : ''}
           <div class="text-[10px] font-mono text-slate-500 truncate" title="${_escDs(root)}">${_escDs(root)}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition" onclick="editExportedDatasetMeta(decodeURIComponent('${encRoot}'), ${JSON.stringify(String(ds.name || ''))}, ${JSON.stringify(String(ds.note || ''))})">备注</button>
           <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-emerald-600/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-600/25 transition" onclick="previewExportedDataset(decodeURIComponent('${encYaml}'))">预览标注</button>
           <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition" onclick="studioBridge('studio://open-path?path=' + '${encRoot}')">打开</button>
           <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-blue-600/20 border border-blue-500/40 text-blue-400 hover:bg-blue-600/30 transition" onclick="useExportedDataset(decodeURIComponent('${encYaml}'))">用于训练</button>

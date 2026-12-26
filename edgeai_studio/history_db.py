@@ -9,7 +9,18 @@ from typing import Any
 
 from edgeai_studio.paths import HISTORY_DB_PATH, USERDATA_DIR
 
-KINDS = frozenset({"annotate_save", "annotate_export", "train", "deploy"})
+KINDS = frozenset(
+    {
+        "annotate_save",
+        "annotate_export",
+        "train",
+        "deploy",
+        "import",
+        "archive",
+        "backup",
+        "cleanup",
+    }
+)
 DEFAULT_LIST_LIMIT = 100
 MAX_LIST_LIMIT = 500
 

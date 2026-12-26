@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -170,6 +171,65 @@ def _mtime_iso(path: Path) -> str:
         return ""
 
 
+def _read_dataset_meta(folder: Path) -> dict[str, Any]:
+    meta_path = folder / "studio_meta.json"
+    if not meta_path.is_file():
+        return {}
+    try:
+        raw = json.loads(meta_path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _folder_size_bytes(folder: Path) -> int:
+    total = 0
+    try:
+        for p in folder.rglob("*"):
+            if p.is_file():
+                try:
+                    total += p.stat().st_size
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
+
+
+def save_dataset_meta(
+    path: str | Path, *, name: str = "", note: str = ""
+) -> dict[str, Any]:
+    """Write display name / note beside a YOLO export folder."""
+    try:
+        target = _ensure_under_datasets(path)
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc)}
+    if target.is_file():
+        target = target.parent
+    if not target.is_dir():
+        return {"ok": False, "message": "数据集目录不存在"}
+    meta = _read_dataset_meta(target)
+    title = str(name or "").strip()
+    if title:
+        meta["display_name"] = title[:80]
+    meta["note"] = str(note or "")[:500]
+    meta["updated_at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    try:
+        (target / "studio_meta.json").write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        return {"ok": False, "message": f"保存备注失败：{exc}"}
+    return {
+        "ok": True,
+        "message": "已更新数据集名称/备注",
+        "root": str(target.resolve()),
+        "display_name": meta.get("display_name") or target.name,
+        "note": meta.get("note") or "",
+    }
+
+
 def list_exported_datasets(*, limit: int = 200) -> list[dict[str, Any]]:
     """Scan DATASETS_DIR for folders that contain a valid-ish data.yaml."""
     limit = max(1, min(int(limit or 200), 500))
@@ -196,34 +256,51 @@ def list_exported_datasets(*, limit: int = 200) -> list[dict[str, Any]]:
             mtime = child.stat().st_mtime
         except OSError:
             mtime = 0.0
+        meta = _read_dataset_meta(child)
+        size_b = _folder_size_bytes(child)
+        size_label = (
+            f"{size_b / (1024 ** 2):.1f} MB" if size_b >= 1024**2 else f"{max(1, size_b // 1024)} KB"
+        )
         try:
             info = inspect_train_dataset(yaml)
+            display = str(meta.get("display_name") or "").strip() or (
+                info.display_name or child.name
+            )
             rows.append(
                 (
                     mtime,
                     {
-                        "name": info.display_name or child.name,
+                        "name": display,
+                        "folder_name": child.name,
+                        "note": str(meta.get("note") or ""),
                         "root": info.root or str(child.resolve()),
                         "data_yaml": info.data_yaml,
                         "image_count": int(info.image_count or 0),
                         "label_count": int(info.label_count or 0),
                         "class_names": list(info.class_names or ()),
+                        "size_bytes": size_b,
+                        "size_label": size_label,
                         "modified_at": _mtime_iso(child),
                         "ok": True,
                     },
                 )
             )
         except Exception:  # noqa: BLE001
+            display = str(meta.get("display_name") or "").strip() or child.name
             rows.append(
                 (
                     mtime,
                     {
-                        "name": child.name,
+                        "name": display,
+                        "folder_name": child.name,
+                        "note": str(meta.get("note") or ""),
                         "root": str(child.resolve()),
                         "data_yaml": str(yaml.resolve()),
                         "image_count": 0,
                         "label_count": 0,
                         "class_names": [],
+                        "size_bytes": size_b,
+                        "size_label": size_label,
                         "modified_at": _mtime_iso(child),
                         "ok": False,
                     },

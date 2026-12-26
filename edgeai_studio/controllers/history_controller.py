@@ -32,10 +32,24 @@ class HistoryController:
                 limit = int(raw_limit)
         if kind == "annotate":
             events = list_events(
-                kinds=["annotate_save", "annotate_export"],
+                kinds=["annotate_save", "annotate_export", "archive", "import"],
                 limit=limit,
             )
-        elif kind in ("train", "deploy", "annotate_save", "annotate_export"):
+        elif kind == "ops":
+            events = list_events(
+                kinds=["backup", "cleanup", "deploy"],
+                limit=limit,
+            )
+        elif kind in (
+            "train",
+            "deploy",
+            "annotate_save",
+            "annotate_export",
+            "import",
+            "archive",
+            "backup",
+            "cleanup",
+        ):
             events = list_events(kind=kind, limit=limit)
         else:
             events = list_events(limit=limit)

@@ -21,6 +21,7 @@ from edgeai_studio.controllers import (
     HistoryController,
     ImportController,
     LabelIoController,
+    ManageController,
     TrainController,
 )
 from edgeai_studio.paths import DEFAULT_PROTOTYPE
@@ -86,6 +87,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.train_ctl = TrainController(self)
         self.deploy_ctl = DeployController(self)
         self.history_ctl = HistoryController(self)
+        self.manage_ctl = ManageController(self)
         self.ai_ctl = AiController(self)
         self._cmd_handlers = self._build_command_handlers()
         try:
@@ -158,6 +160,26 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "datasets-use": lambda url: self.label_io_ctl.use_exported_dataset(url),
             "datasets-preview": lambda url: self.label_io_ctl.preview_exported_dataset(url),
             "datasets-load": lambda url: self.label_io_ctl.load_exported_dataset(url),
+            "datasets-meta": lambda url: self.manage_ctl.save_dataset_meta(url),
+            "archive-list": lambda url: self.manage_ctl.list_archives(url),
+            "archive-save": lambda _url: self.manage_ctl.save_archive(),
+            "archive-load": lambda url: self.manage_ctl.load_archive(url),
+            "archive-delete": lambda url: self.manage_ctl.delete_archive(url),
+            "train-runs-list": lambda url: self.manage_ctl.list_train_runs(url),
+            "train-runs-delete": lambda url: self.manage_ctl.delete_train_run(url),
+            "storage-stats": lambda _url: self.manage_ctl.storage_stats(),
+            "storage-cleanup": lambda url: self.manage_ctl.storage_cleanup(url),
+            "backup-create": lambda url: self.manage_ctl.create_backup(url),
+            "backup-list": lambda _url: self.manage_ctl.list_backups(),
+            "backup-verify": lambda url: self.manage_ctl.verify_backup(url),
+            "tasks-list": lambda _url: self.manage_ctl.list_tasks(),
+            "tasks-create": lambda _url: self.manage_ctl.create_task(),
+            "tasks-update": lambda _url: self.manage_ctl.update_task(),
+            "tasks-set-current": lambda url: self.manage_ctl.set_current_task(url),
+            "tasks-delete": lambda url: self.manage_ctl.delete_task(url),
+            "tasks-lineage": lambda url: self.manage_ctl.task_lineage(url),
+            "tasks-qc-save": lambda _url: self.manage_ctl.save_qc_summary(),
+            "tasks-recommend-train": lambda url: self.manage_ctl.recommend_train(url),
             "gpu-status": lambda _url: self.train_ctl.push_gpu_status(force=True),
             "fix-train-env": lambda _url: self.train_ctl.fix_train_env(auto=False),
             "cancel-fix-train-env": lambda _url: self.train_ctl.cancel_fix_train_env(),

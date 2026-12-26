@@ -173,6 +173,23 @@ class ImportController:
         )
         # 产品真源在 HTML frames[]；不再强制写入隐藏 AnyLabeling 队列
         payload = {"mode": mode, "files": files, "labels": labels}
+        try:
+            from edgeai_studio.history_db import append_event
+
+            src = "文件夹" if folder else ("视频抽帧" if any(
+                "video_frames" in str((f or {}).get("path") or "").replace("\\", "/")
+                for f in files
+            ) else "图片")
+            append_event(
+                kind="import",
+                title=f"导入素材 · {src}",
+                summary=f"{total} 张 · 已有标注 {labeled} · 模式 {mode}",
+                status="ok",
+                path=str(folder or (paths[0].parent if paths else "") or ""),
+                detail={"total": total, "labeled": labeled, "mode": mode, "source": src},
+            )
+        except Exception:  # noqa: BLE001
+            pass
         self.host._call_js("onStudioImagesImported", payload)
 
     def _on_import_payload_failed(self, message: str):

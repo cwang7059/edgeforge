@@ -63,25 +63,101 @@
     </div>
   </div>
 
-  <!-- 历史复盘（本地 SQLite 时间线） -->
+  <!-- 本地管理中心：复盘 / 归档 / 训练产物 / 存储 / 备份 -->
   <div id="historyModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="if(event.target===this)closeHistoryModal()">
-    <div class="theme-panel w-full max-w-xl max-h-[min(80vh,640px)] bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+    <div class="theme-panel w-full max-w-2xl max-h-[min(88vh,720px)] bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
       <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between shrink-0">
         <div>
-          <div class="font-semibold text-sm theme-text-main">历史复盘</div>
-          <div class="text-[11px] text-slate-500 mt-0.5">本地记录 · 保存 / 导出 / 训练 / 部署</div>
+          <div class="font-semibold text-sm theme-text-main">本地管理</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">任务批次 · 复盘血缘 · 归档 · 训练 · 存储 · 备份</div>
         </div>
         <button type="button" onclick="closeHistoryModal()" class="text-slate-400 hover:text-white transition">✕</button>
       </div>
-      <div class="px-5 py-2.5 border-b border-slate-800 flex items-center gap-1.5 shrink-0">
-        <button type="button" id="hist-flt-all" onclick="setHistoryFilter('all')" class="px-2.5 py-1 rounded-md bg-blue-600 text-white text-[12px] font-medium">全部</button>
-        <button type="button" id="hist-flt-annotate" onclick="setHistoryFilter('annotate')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">标注</button>
-        <button type="button" id="hist-flt-train" onclick="setHistoryFilter('train')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">训练</button>
-        <button type="button" id="hist-flt-deploy" onclick="setHistoryFilter('deploy')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">部署</button>
-        <button type="button" onclick="requestHistoryList(_historyFilter)" class="ml-auto px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white transition">刷新</button>
+      <div class="px-4 py-2 border-b border-slate-800 flex flex-wrap items-center gap-1 shrink-0">
+        <button type="button" id="mgmt-tab-tasks" onclick="switchManageTab('tasks')" class="px-2.5 py-1 rounded-md bg-blue-600 text-white text-[12px] font-medium">任务</button>
+        <button type="button" id="mgmt-tab-timeline" onclick="switchManageTab('timeline')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">复盘</button>
+        <button type="button" id="mgmt-tab-archives" onclick="switchManageTab('archives')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">会话归档</button>
+        <button type="button" id="mgmt-tab-trains" onclick="switchManageTab('trains')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">训练产物</button>
+        <button type="button" id="mgmt-tab-storage" onclick="switchManageTab('storage')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">存储</button>
+        <button type="button" id="mgmt-tab-backup" onclick="switchManageTab('backup')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]">备份</button>
       </div>
-      <div id="historyList" class="flex-1 overflow-y-auto p-4 space-y-2.5">
-        <div class="px-4 py-8 text-center text-slate-500 text-[13px]">加载中…</div>
+
+      <div id="mgmtPanelTasks" class="flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="px-4 py-2 border-b border-slate-800 flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onclick="createStudioTask()" class="px-2.5 py-1 rounded-md bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 text-[12px]">新建任务</button>
+          <button type="button" onclick="saveCurrentTaskQc()" class="px-2.5 py-1 rounded-md bg-blue-600/20 border border-blue-500/40 text-blue-400 text-[12px]">写入质检汇总</button>
+          <button type="button" onclick="requestTasksList()" class="ml-auto px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white">刷新</button>
+        </div>
+        <div id="currentTaskBanner" class="px-4 py-2 text-[12px] text-slate-400 border-b border-slate-800 shrink-0">当前任务：未选择</div>
+        <div id="tasksList" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+          <div class="px-4 py-8 text-center text-slate-500 text-[13px]">加载中…</div>
+        </div>
+        <div id="taskLineageBox" class="hidden px-4 py-3 border-t border-slate-800 text-[12px] text-slate-400 space-y-1 max-h-36 overflow-y-auto shrink-0"></div>
+      </div>
+
+      <div id="mgmtPanelTimeline" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="px-4 py-2 border-b border-slate-800 flex flex-wrap items-center gap-1.5 shrink-0">
+          <button type="button" id="hist-flt-all" onclick="setHistoryFilter('all')" class="px-2 py-1 rounded-md bg-blue-600 text-white text-[11px] font-medium">全部</button>
+          <button type="button" id="hist-flt-annotate" onclick="setHistoryFilter('annotate')" class="px-2 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[11px]">标注</button>
+          <button type="button" id="hist-flt-train" onclick="setHistoryFilter('train')" class="px-2 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[11px]">训练</button>
+          <button type="button" id="hist-flt-deploy" onclick="setHistoryFilter('deploy')" class="px-2 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[11px]">部署</button>
+          <button type="button" id="hist-flt-ops" onclick="setHistoryFilter('ops')" class="px-2 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[11px]">运维</button>
+          <input id="historySearchInput" type="search" placeholder="搜索标题/摘要…" oninput="renderHistoryList(_historyEvents)" class="ml-auto theme-subpanel w-36 max-w-[40%] bg-[#0B0F17] border border-slate-700 rounded-md px-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500" />
+          <button type="button" onclick="requestHistoryList(_historyFilter)" class="px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white transition">刷新</button>
+        </div>
+        <div id="historyList" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+          <div class="px-4 py-8 text-center text-slate-500 text-[13px]">加载中…</div>
+        </div>
+      </div>
+
+      <div id="mgmtPanelArchives" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="px-4 py-2 border-b border-slate-800 flex items-center gap-2 shrink-0">
+          <button type="button" onclick="saveNamedArchive()" class="px-2.5 py-1 rounded-md bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 text-[12px]">归档当前工作台</button>
+          <button type="button" onclick="requestArchivesList()" class="ml-auto px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white">刷新</button>
+        </div>
+        <div id="archivesList" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+          <div class="px-4 py-8 text-center text-slate-500 text-[13px]">加载中…</div>
+        </div>
+      </div>
+
+      <div id="mgmtPanelTrains" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="px-4 py-2 border-b border-slate-800 flex items-center gap-2 shrink-0">
+          <span class="text-[11px] text-slate-500">userdata/train_runs/</span>
+          <button type="button" onclick="requestTrainRunsList()" class="ml-auto px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white">刷新</button>
+        </div>
+        <div id="trainRunsList" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+          <div class="px-4 py-8 text-center text-slate-500 text-[13px]">加载中…</div>
+        </div>
+      </div>
+
+      <div id="mgmtPanelStorage" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="px-4 py-2 border-b border-slate-800 flex flex-wrap items-center gap-2 shrink-0">
+          <span id="storageTotalLabel" class="text-[12px] text-slate-300">占用统计</span>
+          <button type="button" onclick="requestStorageStats()" class="ml-auto px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white">刷新</button>
+        </div>
+        <div id="storageStatsList" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+          <div class="px-4 py-8 text-center text-slate-500 text-[13px]">加载中…</div>
+        </div>
+        <div class="px-4 py-3 border-t border-slate-800 flex flex-wrap gap-2 shrink-0">
+          <button type="button" onclick="cleanupStorageTarget('datasets', 5)" class="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-[11px] text-slate-300 hover:text-white">清理旧导出（留 5）</button>
+          <button type="button" onclick="cleanupStorageTarget('train_runs', 5)" class="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-[11px] text-slate-300 hover:text-white">清理旧训练（留 5）</button>
+          <button type="button" onclick="cleanupStorageTarget('video_frames', 0)" class="px-2.5 py-1 rounded-md bg-rose-600/15 border border-rose-500/30 text-[11px] text-rose-400">清空抽帧缓存</button>
+        </div>
+      </div>
+
+      <div id="mgmtPanelBackup" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-800 space-y-2 shrink-0">
+          <div class="text-[13px] text-slate-300 leading-relaxed">备份到 <span class="font-mono text-slate-400">userdata/backups/</span>，可校验 zip 是否可读。</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="createStudioBackup(false)" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[12px] font-medium">轻量备份</button>
+            <button type="button" onclick="createStudioBackup(true)" class="px-3 py-1.5 rounded-lg bg-violet-600/20 border border-violet-500/40 text-violet-300 text-[12px]">完整备份</button>
+            <button type="button" onclick="requestBackupsList()" class="px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white ml-auto">刷新列表</button>
+          </div>
+          <div id="backupResultHint" class="text-[12px] text-slate-500">尚未创建备份。</div>
+        </div>
+        <div id="backupsList" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+          <div class="px-4 py-8 text-center text-slate-500 text-[13px]">加载中…</div>
+        </div>
       </div>
     </div>
   </div>

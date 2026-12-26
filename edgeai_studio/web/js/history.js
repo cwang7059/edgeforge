@@ -1,14 +1,7 @@
-/** Local SQLite history retrospective UI. */
+/** Local SQLite history retrospective UI (timeline tab). */
 
 let _historyFilter = 'all';
 let _historyEvents = [];
-
-function openHistoryModal() {
-  const el = document.getElementById('historyModal');
-  if (!el) return;
-  el.classList.remove('hidden');
-  requestHistoryList(_historyFilter);
-}
 
 function closeHistoryModal() {
   closeModal('historyModal');
@@ -16,12 +9,12 @@ function closeHistoryModal() {
 
 function setHistoryFilter(kind) {
   _historyFilter = kind || 'all';
-  ['all', 'annotate', 'train', 'deploy'].forEach((k) => {
+  ['all', 'annotate', 'train', 'deploy', 'ops'].forEach((k) => {
     const btn = document.getElementById(`hist-flt-${k}`);
     if (!btn) return;
     btn.className = k === _historyFilter
-      ? 'px-2.5 py-1 rounded-md bg-blue-600 text-white text-[12px] font-medium'
-      : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[12px]';
+      ? 'px-2 py-1 rounded-md bg-blue-600 text-white text-[11px] font-medium'
+      : 'px-2 py-1 rounded-md text-slate-400 hover:text-blue-400 text-[11px]';
   });
   requestHistoryList(_historyFilter);
 }
@@ -48,17 +41,26 @@ function onHistoryListed(info) {
 }
 
 function _historyKindLabel(kind) {
-  if (kind === 'annotate_save') return '保存标注';
-  if (kind === 'annotate_export') return '导出 YOLO';
-  if (kind === 'train') return '训练';
-  if (kind === 'deploy') return '部署';
-  return kind || '事件';
+  const map = {
+    annotate_save: '保存标注',
+    annotate_export: '导出 YOLO',
+    train: '训练',
+    deploy: '部署',
+    import: '导入',
+    archive: '会话归档',
+    backup: '备份',
+    cleanup: '清理',
+  };
+  return map[kind] || kind || '事件';
 }
 
 function _historyKindTone(kind) {
-  if (kind === 'annotate_save' || kind === 'annotate_export') return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+  if (kind === 'annotate_save' || kind === 'annotate_export' || kind === 'archive' || kind === 'import') {
+    return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+  }
   if (kind === 'train') return 'bg-blue-500/15 text-blue-400 border-blue-500/30';
   if (kind === 'deploy') return 'bg-violet-500/15 text-violet-400 border-violet-500/30';
+  if (kind === 'backup' || kind === 'cleanup') return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
   return 'bg-slate-500/15 text-slate-400 border-slate-500/30';
 }
 
@@ -77,29 +79,47 @@ function _formatHistoryTime(iso) {
 function renderHistoryList(events) {
   const list = document.getElementById('historyList');
   if (!list) return;
-  if (!events.length) {
-    list.innerHTML = '<div class="px-4 py-10 text-center text-slate-500 text-[13px]">暂无记录。保存标注、导出 YOLO、训练或部署后会出现在这里。</div>';
+  const q = String(document.getElementById('historySearchInput')?.value || '').trim().toLowerCase();
+  let rows = Array.isArray(events) ? events : [];
+  if (q) {
+    rows = rows.filter((ev) => {
+      const blob = `${ev.title || ''} ${ev.summary || ''} ${ev.path || ''} ${ev.kind || ''}`.toLowerCase();
+      return blob.includes(q);
+    });
+  }
+  if (!rows.length) {
+    list.innerHTML = '<div class="px-4 py-10 text-center text-slate-500 text-[13px]">暂无记录。</div>';
     return;
   }
-  list.innerHTML = events.map((ev) => {
+  list.innerHTML = rows.map((ev) => {
     const ok = String(ev.status || 'ok') === 'ok';
     const path = String(ev.path || '').trim();
-    const pathBtn = path
-      ? `<button type="button" class="shrink-0 px-2 py-1 rounded-md text-[11px] bg-slate-800 text-slate-300 hover:text-white hover:border-slate-500 border border-slate-700 transition" data-hist-path="${path.replace(/"/g, '&quot;')}" onclick="openHistoryPath(this.dataset.histPath)">打开目录</button>`
-      : '';
+    const kind = String(ev.kind || '');
+    const actions = [];
+    if (kind === 'annotate_export' && path) {
+      actions.push(`<button type="button" class="px-2 py-1 rounded-md text-[11px] bg-emerald-600/15 border border-emerald-500/30 text-emerald-400" onclick="previewExportedDataset(${JSON.stringify(path)})">预览标注</button>`);
+      actions.push(`<button type="button" class="px-2 py-1 rounded-md text-[11px] bg-violet-600/15 border border-violet-500/30 text-violet-300" onclick="loadExportedDatasetToWorkbench(${JSON.stringify(path)}, '')">载入</button>`);
+    }
+    if (kind === 'archive' && path) {
+      actions.push(`<button type="button" class="px-2 py-1 rounded-md text-[11px] bg-blue-600/20 border border-blue-500/40 text-blue-400" onclick="loadArchiveToWorkbench(${JSON.stringify(path)}, ${JSON.stringify(ev.title || '')})">恢复</button>`);
+    }
+    if (path) {
+      actions.push(`<button type="button" class="px-2 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-300" onclick="openHistoryPath(${JSON.stringify(path)})">打开</button>`);
+    }
     return `
       <div class="theme-subpanel px-3.5 py-3 rounded-xl border border-slate-800 bg-[#0B0F17] flex gap-3 items-start">
         <div class="flex-1 min-w-0 space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-[10px] px-1.5 py-0.5 rounded border ${_historyKindTone(ev.kind)}">${_historyKindLabel(ev.kind)}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded border ${_historyKindTone(kind)}">${_historyKindLabel(kind)}</span>
             <span class="text-[10px] ${ok ? 'text-emerald-400' : 'text-rose-400'}">${ok ? '成功' : '失败'}</span>
             <span class="text-[11px] text-slate-500 ml-auto">${_formatHistoryTime(ev.created_at)}</span>
           </div>
           <div class="text-[13px] font-medium theme-text-main truncate">${_escHist(ev.title)}</div>
           ${ev.summary ? `<div class="text-[12px] text-slate-400 leading-relaxed break-words">${_escHist(ev.summary)}</div>` : ''}
+          ${(ev.detail && ev.detail.task_id) ? `<div class="text-[10px] text-slate-500">任务 ${_escHist(ev.detail.task_id)}${ev.detail.task_name ? ' · ' + _escHist(ev.detail.task_name) : ''}</div>` : ''}
           ${path ? `<div class="text-[10px] font-mono text-slate-500 truncate" title="${_escHist(path)}">${_escHist(path)}</div>` : ''}
         </div>
-        ${pathBtn}
+        ${actions.length ? `<div class="flex flex-col gap-1.5 shrink-0">${actions.join('')}</div>` : ''}
       </div>`;
   }).join('');
 }

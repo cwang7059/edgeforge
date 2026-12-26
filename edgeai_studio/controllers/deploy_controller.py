@@ -169,12 +169,26 @@ class DeployController:
             summary = f"成功 {ok_n} · 失败 {fail_n}"
             if names:
                 summary += f" · {', '.join(names)}"
+        try:
+            from edgeai_studio.studio_tasks import get_current_task
+
+            cur = get_current_task()
+        except Exception:  # noqa: BLE001
+            cur = None
         append_event(
             kind="deploy",
-            title="端侧部署" if overall_ok else "端侧部署部分失败",
+            title=("端侧部署" if overall_ok else "端侧部署部分失败")
+            + (f" · {cur['name']}" if cur else ""),
             summary=summary,
             status="ok" if overall_ok else "fail",
-            detail={"ok": ok_n, "fail": fail_n, "devices": names},
+            detail={
+                "ok": ok_n,
+                "fail": fail_n,
+                "devices": names,
+                "task_id": (cur or {}).get("id") or "",
+                "task_name": (cur or {}).get("name") or "",
+                "recommended_train": (cur or {}).get("recommended_train") or "",
+            },
         )
         self.host._call_js(
             "onDeployResult",
