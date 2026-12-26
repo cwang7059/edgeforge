@@ -142,3 +142,127 @@ function renderDatasetGrid() {
       <div class="p-2 flex justify-between"><span class="font-mono text-[11px] truncate max-w-[90px]">${f.shortName}</span><button onclick="selectFrame(${idx}); switchPage('annotate');" class="text-blue-400">去标注 →</button></div>
     </div>`).join('');
 }
+
+/** 工作台草稿：桌面壳导入（有 path）可自动记忆，重启可恢复 */
+let _sessionSaveTimer = null;
+let _sessionRestoring = false;
+
+function getSessionPayload() {
+  return {
+    currentIndex,
+    activeLabel,
+    currentFilter,
+    labels: (labels || []).map((l) => ({
+      name: l.name,
+      color: l.color,
+      visible: l.visible !== false,
+    })),
+    frames: (frames || []).map((f) => ({
+      path: f.path || '',
+      shortName: f.shortName || '',
+      fullName: f.fullName || '',
+      status: f.status || 'pending',
+      note: f.note || '',
+      vlmText: f.vlmText || '',
+      boxes: f.boxes || [],
+    })),
+  };
+}
+
+function scheduleSessionSave(immediate) {
+  if (_sessionRestoring) return;
+  if (location.protocol !== 'file:') return;
+  if (typeof studioBridge !== 'function') return;
+  if (_sessionSaveTimer) {
+    clearTimeout(_sessionSaveTimer);
+    _sessionSaveTimer = null;
+  }
+  const run = () => {
+    _sessionSaveTimer = null;
+    if (!(frames || []).some((f) => f && f.path)) return;
+    studioBridge('studio://session-save');
+  };
+  if (immediate) run();
+  else _sessionSaveTimer = setTimeout(run, 1200);
+}
+
+function onSessionSaveResult(info) {
+  if (info && info.ok === false && info.message) {
+    console.warn('[session-save]', info.message);
+  }
+}
+
+function onSessionClearResult() { /* silent */ }
+
+async function onStudioSessionLoaded(payload) {
+  if (!payload || !payload.ok || !Array.isArray(payload.frames) || !payload.frames.length) return;
+  if ((frames || []).length) return;
+  const n = payload.frames.length;
+  const miss = payload.missing
+    ? `\n（另有 ${payload.missing} 张原文件已找不到）`
+    : '';
+  const ok = await studioConfirm(
+    `发现上次标注会话：${n} 张图像。${miss}\n\n是否恢复到关闭前的工作台？`,
+    { title: '恢复工作台', okText: '恢复', cancelText: '重新开始' }
+  );
+  if (!ok) {
+    studioBridge('studio://session-clear');
+    return;
+  }
+  _sessionRestoring = true;
+  try {
+    labels = [];
+    const labelNames = [];
+    (payload.labels || []).forEach((l) => {
+      if (!l || !l.name) return;
+      labels.push({
+        name: String(l.name),
+        color: l.color || palette[labels.length % palette.length],
+        visible: l.visible !== false,
+      });
+      labelNames.push(l.name);
+    });
+    frames = payload.frames.map((f, i) => {
+      const boxes = Array.isArray(f.boxes) ? f.boxes : [];
+      boxes.forEach((b) => { if (b && b.label) labelNames.push(b.label); });
+      return {
+        id: i + 1,
+        shortName: f.shortName || String(f.name || '').slice(0, 12) || `img_${i + 1}`,
+        fullName: f.fullName || f.name || f.path || `image_${i + 1}`,
+        status: (f.status === 'pass' || f.status === 'reject' || f.status === 'pending')
+          ? f.status
+          : 'pending',
+        imgUrl: f.url || '',
+        path: f.path || '',
+        vlmText: f.vlmText || '',
+        note: f.note || '',
+        boxes,
+      };
+    });
+    if (typeof mergeImportedLabels === 'function') mergeImportedLabels(labelNames, true);
+    if (payload.activeLabel && labels.some((l) => l.name === payload.activeLabel)) {
+      activeLabel = payload.activeLabel;
+    } else if (!activeLabel && labels.length) {
+      activeLabel = labels[0].name;
+    }
+    currentIndex = Math.max(0, Math.min(Number(payload.currentIndex) || 0, frames.length - 1));
+    if (typeof syncAllBoxColorsFromLabels === 'function') syncAllBoxColorsFromLabels();
+    if (typeof switchPage === 'function') switchPage('annotate', true, { skipRender: true });
+    selectFrame(currentIndex);
+    if (typeof setFilter === 'function' && ['all', 'pending', 'pass', 'reject'].includes(payload.currentFilter)) {
+      setFilter(payload.currentFilter);
+    }
+    showToast(payload.missing
+      ? `已恢复 ${frames.length} 张（缺 ${payload.missing} 张）`
+      : `已恢复上次工作台 · ${frames.length} 张`);
+  } finally {
+    _sessionRestoring = false;
+    scheduleSessionSave(true);
+  }
+}
+
+function tryRestoreAnnotateSession() {
+  if (location.protocol !== 'file:') return;
+  if (typeof studioBridge !== 'function') return;
+  studioBridge('studio://session-load');
+}

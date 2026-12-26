@@ -71,6 +71,25 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         js_getter="getSavePayload",
         js_ok="onExportYoloResult",
     ),
+    CommandSpec(
+        "session-save",
+        "保存标注工作台草稿",
+        "io",
+        js_getter="getSessionPayload",
+        js_ok="onSessionSaveResult",
+    ),
+    CommandSpec(
+        "session-load",
+        "加载标注工作台草稿",
+        "io",
+        js_ok="onStudioSessionLoaded",
+    ),
+    CommandSpec(
+        "session-clear",
+        "清除标注工作台草稿",
+        "io",
+        js_ok="onSessionClearResult",
+    ),
     # train
     CommandSpec(
         "pick-train-dataset",

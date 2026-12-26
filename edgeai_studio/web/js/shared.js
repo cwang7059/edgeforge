@@ -650,5 +650,6 @@ function onStudioImagesImported(payload) {
     showToast(toastMsg);
     // 数据集页不在前台，延后填网格，避免与标注首屏抢一次重排
     setTimeout(() => { try { renderDatasetGrid(); } catch (_) {} }, 0);
+    if (typeof scheduleSessionSave === 'function') scheduleSessionSave(true);
   });
 }

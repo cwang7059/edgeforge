@@ -44,3 +44,15 @@ selectFrame(0);
 renderDatasetGrid();
 if (typeof initAnnotateSplit === 'function') initAnnotateSplit();
 if (typeof initQcStatusButtons === 'function') initQcStatusButtons();
+if (typeof tryRestoreAnnotateSession === 'function') {
+  setTimeout(() => tryRestoreAnnotateSession(), 120);
+}
+// 页面隐藏/卸载前再刷一次草稿（关闭窗口时 Qt 侧不再异步拉 JS）
+window.addEventListener('pagehide', () => {
+  if (typeof scheduleSessionSave === 'function') scheduleSessionSave(true);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && typeof scheduleSessionSave === 'function') {
+    scheduleSessionSave(true);
+  }
+});

@@ -146,6 +146,9 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "start-train": lambda _url: self.train_ctl.start_train(),
             "save-labels": lambda _url: self.label_io_ctl.save_labels(),
             "export-yolo": lambda _url: self.label_io_ctl.export_yolo(),
+            "session-save": lambda _url: self.label_io_ctl.save_session_draft(),
+            "session-load": lambda _url: self.label_io_ctl.load_session_draft(),
+            "session-clear": lambda _url: self.label_io_ctl.clear_session_draft(),
             "gpu-status": lambda _url: self.train_ctl.push_gpu_status(force=True),
             "fix-train-env": lambda _url: self.train_ctl.fix_train_env(auto=False),
             "cancel-fix-train-env": lambda _url: self.train_ctl.cancel_fix_train_env(),
@@ -238,6 +241,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self.showMaximized()
 
     def closeEvent(self, event):
+        # 不在此异步拉 JS：关闭后 QWebEngineView 已销毁，回调会崩。
+        # 工作台草稿依赖运行中的防抖 session-save。
         if self._labeling_wrapper is not None:
             self._labeling_wrapper.closeEvent(event)
             if not event.isAccepted():

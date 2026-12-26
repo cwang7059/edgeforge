@@ -1475,6 +1475,7 @@ function renderAll() {
   syncLabelBrowseBar();
   const ds = document.getElementById('page-dataset');
   if (ds && !ds.classList.contains('hidden')) renderDatasetGrid();
+  if (typeof scheduleSessionSave === 'function') scheduleSessionSave();
 }
 function prevImage() {
   if (labelBrowseName) {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from edgeai_studio.annotate_session import clear_session, load_session, save_session
 from edgeai_studio.bridge import fetch_json, wire_worker
 from edgeai_studio.workers import ExportYoloWorker, SaveLabelsWorker
 from edgeai_studio.yolo_export import default_export_root
@@ -17,6 +18,53 @@ class LabelIoController:
         self.host = host
         self._save_worker: SaveLabelsWorker | None = None
         self._export_yolo_worker: ExportYoloWorker | None = None
+
+    def _safe_call_js(self, fn: str, payload: dict | None = None) -> None:
+        """Ignore callbacks after the web view is already torn down (e.g. window close)."""
+        try:
+            view = getattr(self.host, "view", None)
+            if view is None:
+                return
+            page = view.page()
+            if page is None:
+                return
+            self.host._call_js(fn, payload)
+        except RuntimeError:
+            # wrapped C/C++ object of type QWebEngineView has been deleted
+            pass
+
+    def save_session_draft(self):
+        """Pull workspace snapshot from HTML and write userdata draft."""
+        try:
+            page = self.host.view.page()
+        except RuntimeError:
+            return
+        if page is None:
+            return
+        fetch_json(
+            page,
+            "getSessionPayload",
+            self._on_session_payload_json,
+            on_error=lambda msg: self._safe_call_js(
+                "onSessionSaveResult",
+                {"ok": False, "message": msg},
+            ),
+        )
+
+    def _on_session_payload_json(self, payload):
+        result = save_session(payload if isinstance(payload, dict) else None)
+        self._safe_call_js("onSessionSaveResult", result or {})
+
+    def load_session_draft(self):
+        """Push draft session to HTML for optional restore."""
+        self._safe_call_js("onStudioSessionLoaded", load_session())
+
+    def clear_session_draft(self):
+        clear_session()
+        self._safe_call_js(
+            "onSessionClearResult",
+            {"ok": True, "message": "已清除工作台草稿"},
+        )
 
     def save_labels(self):
         """Pull frames from HTML and write sidecar LabelMe/X-AnyLabeling JSON."""
