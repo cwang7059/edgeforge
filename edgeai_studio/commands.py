@@ -91,6 +91,24 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         "io",
         js_ok="onSessionClearResult",
     ),
+    CommandSpec(
+        "datasets-list",
+        "列出 userdata/datasets 历史导出",
+        "io",
+        js_ok="onExportedDatasetsListed",
+    ),
+    CommandSpec(
+        "datasets-delete",
+        "删除历史导出数据集 (?path=)",
+        "io",
+        js_ok="onExportedDatasetDeleted",
+    ),
+    CommandSpec(
+        "datasets-use",
+        "选用历史导出数据集用于训练 (?path=)",
+        "io",
+        js_ok="onExportedDatasetUseResult",
+    ),
     # train
     CommandSpec(
         "pick-train-dataset",
@@ -121,8 +139,15 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         js_ok="onFixTrainEnvResult",
     ),
     CommandSpec("cancel-fix-train-env", "取消环境安装", "train"),
-    CommandSpec("open-path", "打开训练产物目录", "train"),
+    CommandSpec("open-path", "打开本地目录（?path= 或训练产物）", "train"),
     CommandSpec("open-train-dir", "打开训练产物目录", "train"),
+    # history
+    CommandSpec(
+        "history-list",
+        "列出本地复盘历史",
+        "history",
+        js_ok="onHistoryListed",
+    ),
     # deploy
     CommandSpec(
         "devices-load",

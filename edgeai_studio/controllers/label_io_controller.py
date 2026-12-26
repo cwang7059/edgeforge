@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
+
+from PyQt6.QtCore import QUrl, QUrlQuery
 
 from edgeai_studio.annotate_session import clear_session, load_session, save_session
 from edgeai_studio.bridge import fetch_json, wire_worker
+from edgeai_studio.datasets_catalog import (
+    delete_exported_dataset,
+    list_exported_datasets,
+)
+from edgeai_studio.history_db import append_event
+from edgeai_studio.train_dataset import inspect_train_dataset
 from edgeai_studio.workers import ExportYoloWorker, SaveLabelsWorker
 from edgeai_studio.yolo_export import default_export_root
 
@@ -107,9 +116,26 @@ class LabelIoController:
         )
 
     def _on_save_labels_ok(self, result: dict):
-        self.host._call_js("onSaveLabelsResult", result or {})
+        info = result or {}
+        saved = int(info.get("saved") or 0)
+        failed = int(info.get("failed") or 0)
+        if saved > 0:
+            append_event(
+                kind="annotate_save",
+                title="保存标注",
+                summary=str(info.get("message") or f"已保存 {saved} 个标注文件"),
+                status="ok" if failed == 0 else "fail",
+                detail={"saved": saved, "failed": failed},
+            )
+        self.host._call_js("onSaveLabelsResult", info)
 
     def _on_save_labels_failed(self, message: str):
+        append_event(
+            kind="annotate_save",
+            title="保存标注失败",
+            summary=str(message or "保存失败"),
+            status="fail",
+        )
         self.host._call_js(
             "onSaveLabelsResult",
             {"saved": 0, "failed": 1, "message": f"保存失败：{message}"},
@@ -162,23 +188,46 @@ class LabelIoController:
         )
 
     def _on_export_yolo_ok(self, result: dict):
-        dataset = (result or {}).get("dataset") or {}
+        info = result or {}
+        dataset = info.get("dataset") or {}
+        root = str(info.get("root") or "")
+        image_count = int(info.get("image_count") or 0)
+        label_count = int(info.get("label_count") or 0)
+        message = str(info.get("message") or "YOLO 导出完成")
+        append_event(
+            kind="annotate_export",
+            title="导出 YOLO 工程",
+            summary=message,
+            status="ok",
+            detail={
+                "image_count": image_count,
+                "label_count": label_count,
+                "data_yaml": str(info.get("data_yaml") or ""),
+            },
+            path=root,
+        )
         # 数据集绑定放进同一回调，避免与 onTrainDatasetPicked 竞态
         self.host._call_js(
             "onExportYoloResult",
             {
                 "ok": True,
-                "message": (result or {}).get("message") or "YOLO 导出完成",
-                "data_yaml": (result or {}).get("data_yaml") or "",
-                "root": (result or {}).get("root") or "",
-                "image_count": (result or {}).get("image_count") or 0,
-                "label_count": (result or {}).get("label_count") or 0,
+                "message": message,
+                "data_yaml": info.get("data_yaml") or "",
+                "root": root,
+                "image_count": image_count,
+                "label_count": label_count,
                 "dataset": dataset,
-                "auto_train": bool((result or {}).get("auto_train")),
+                "auto_train": bool(info.get("auto_train")),
             },
         )
 
     def _on_export_yolo_failed(self, message: str):
+        append_event(
+            kind="annotate_export",
+            title="导出 YOLO 失败",
+            summary=str(message or "导出失败"),
+            status="fail",
+        )
         self.host._call_js(
             "onExportYoloResult",
             {"ok": False, "message": f"导出失败：{message}"},
@@ -186,3 +235,62 @@ class LabelIoController:
 
     def _on_export_yolo_thread_finished(self):
         self._export_yolo_worker = None
+
+    def list_exported_datasets(self, url: QUrl | None = None) -> None:
+        limit = 200
+        if url is not None:
+            raw = (QUrlQuery(url).queryItemValue("limit") or "").strip()
+            if raw.isdigit():
+                limit = int(raw)
+        datasets = list_exported_datasets(limit=limit)
+        self.host._call_js(
+            "onExportedDatasetsListed",
+            {"ok": True, "datasets": datasets, "count": len(datasets)},
+        )
+
+    def delete_exported_dataset(self, url: QUrl | None = None) -> None:
+        path = ""
+        if url is not None:
+            path = unquote((QUrlQuery(url).queryItemValue("path") or "").strip())
+        result = delete_exported_dataset(path)
+        if result.get("ok"):
+            append_event(
+                kind="annotate_export",
+                title="删除导出数据集",
+                summary=str(result.get("message") or "已删除"),
+                status="ok",
+                path=str(result.get("root") or path),
+            )
+        self.host._call_js("onExportedDatasetDeleted", result)
+        if result.get("ok"):
+            self.list_exported_datasets()
+
+    def use_exported_dataset(self, url: QUrl | None = None) -> None:
+        path = ""
+        if url is not None:
+            path = unquote((QUrlQuery(url).queryItemValue("path") or "").strip())
+        if not path:
+            self.host._call_js(
+                "onTrainDatasetPicked",
+                {"ok": False, "message": "缺少数据集路径"},
+            )
+            return
+        try:
+            info = inspect_train_dataset(path)
+        except ValueError as exc:
+            self.host._call_js(
+                "onExportedDatasetUseResult",
+                {"ok": False, "message": str(exc)},
+            )
+            return
+        payload = info.to_js_dict()
+        payload["ok"] = True
+        self.host._call_js("onTrainDatasetPicked", payload)
+        self.host._call_js(
+            "onExportedDatasetUseResult",
+            {
+                "ok": True,
+                "message": f"已选用数据集：{info.display_name}",
+                "dataset": payload,
+            },
+        )

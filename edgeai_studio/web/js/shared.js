@@ -652,7 +652,10 @@ function switchPage(pageId, fromShell, opts) {
     if (typeof initQcStatusButtons === 'function') initQcStatusButtons();
   }
   if (skipRender) return;
-  if (pageId === 'dataset') renderDatasetGrid();
+  if (pageId === 'dataset') {
+    renderDatasetGrid();
+    if (typeof requestExportedDatasetsList === 'function') requestExportedDatasetsList();
+  }
   if (pageId === 'annotate') {
     renderThumbs();
     renderAll();

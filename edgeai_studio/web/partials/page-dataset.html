@@ -26,4 +26,17 @@
       <div class="flex items-center justify-between mb-4"><span class="font-medium text-sm">样本图库网格预览</span><span class="text-slate-400">点击「去标注」直接定位至该帧</span></div>
       <div id="datasetGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3"></div>
     </div>
+
+    <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div>
+          <div class="font-medium text-sm">历史导出数据集</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">来自 <span class="font-mono text-slate-400">userdata/datasets/</span> · 可打开目录、用于训练或删除</div>
+        </div>
+        <button type="button" onclick="requestExportedDatasetsList()" class="px-2.5 py-1 rounded-md text-[12px] bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition">刷新</button>
+      </div>
+      <div id="exportedDatasetsList" class="space-y-2 max-h-[min(40vh,360px)] overflow-y-auto">
+        <div class="py-6 text-center text-slate-500 text-[13px]">加载中…</div>
+      </div>
+    </div>
   </section>

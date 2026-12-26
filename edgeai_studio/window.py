@@ -18,6 +18,7 @@ from edgeai_studio.commands import KNOWN_COMMANDS
 from edgeai_studio.controllers import (
     AiController,
     DeployController,
+    HistoryController,
     ImportController,
     LabelIoController,
     TrainController,
@@ -84,6 +85,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.label_io_ctl = LabelIoController(self)
         self.train_ctl = TrainController(self)
         self.deploy_ctl = DeployController(self)
+        self.history_ctl = HistoryController(self)
         self.ai_ctl = AiController(self)
         self._cmd_handlers = self._build_command_handlers()
         try:
@@ -151,11 +153,15 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "session-save": lambda _url: self.label_io_ctl.save_session_draft(),
             "session-load": lambda _url: self.label_io_ctl.load_session_draft(),
             "session-clear": lambda _url: self.label_io_ctl.clear_session_draft(),
+            "datasets-list": lambda url: self.label_io_ctl.list_exported_datasets(url),
+            "datasets-delete": lambda url: self.label_io_ctl.delete_exported_dataset(url),
+            "datasets-use": lambda url: self.label_io_ctl.use_exported_dataset(url),
             "gpu-status": lambda _url: self.train_ctl.push_gpu_status(force=True),
             "fix-train-env": lambda _url: self.train_ctl.fix_train_env(auto=False),
             "cancel-fix-train-env": lambda _url: self.train_ctl.cancel_fix_train_env(),
-            "open-path": lambda _url: self.train_ctl.open_train_artifact_dir(),
+            "open-path": lambda url: self.history_ctl.open_path_from_url(url),
             "open-train-dir": lambda _url: self.train_ctl.open_train_artifact_dir(),
+            "history-list": lambda url: self.history_ctl.list_history(url),
             "devices-load": lambda _url: self.deploy_ctl.push_devices(),
             "devices-save": lambda _url: self.deploy_ctl.save_devices_from_ui(),
             "device-probe": lambda _url: self.deploy_ctl.probe_device_from_ui(),

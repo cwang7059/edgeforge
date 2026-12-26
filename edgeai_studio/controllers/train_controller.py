@@ -11,6 +11,7 @@ from PyQt6 import QtWidgets
 
 from edgeai_studio.bridge import fetch_json, wire_worker
 from edgeai_studio.gpu_env import clear_gpu_env_cache, probe_gpu_env
+from edgeai_studio.history_db import append_event
 from edgeai_studio.paths import TRAIN_RUNS_DIR
 from edgeai_studio.train_dataset import inspect_train_dataset
 from edgeai_studio.train_env_bootstrap import plan_from_probe, request_cancel
@@ -349,12 +350,47 @@ class TrainController:
         self.host._call_js("onTrainProgress", info)
 
     def _on_train_finished(self, info: dict):
-        save_dir = (info or {}).get("save_dir")
+        payload = info or {}
+        save_dir = payload.get("save_dir")
         if save_dir:
             self._last_artifact_dir = str(save_dir)
+        run_name = str(
+            payload.get("display_name")
+            or payload.get("run_name")
+            or Path(str(save_dir or "")).name
+            or "train"
+        )
+        metrics = payload.get("metrics") if isinstance(payload.get("metrics"), dict) else {}
+        summary_bits = []
+        if payload.get("epochs"):
+            summary_bits.append(f"epochs={payload.get('epochs')}")
+        for key in ("map50", "mAP50", "fitness", "best_fitness"):
+            if metrics.get(key) is not None:
+                summary_bits.append(f"{key}={metrics.get(key)}")
+                break
+        append_event(
+            kind="train",
+            title=f"训练完成 · {run_name}",
+            summary=" · ".join(summary_bits) if summary_bits else str(payload.get("message") or "训练完成"),
+            status="ok",
+            detail={
+                "run_name": payload.get("run_name") or "",
+                "display_name": payload.get("display_name") or "",
+                "device": payload.get("device") or "",
+                "metrics": metrics,
+            },
+            path=str(save_dir or ""),
+        )
         self.host._call_js("onTrainFinished", info)
 
     def _on_train_failed(self, message: str):
+        append_event(
+            kind="train",
+            title="训练失败",
+            summary=str(message or "训练失败"),
+            status="fail",
+            path=str(self._last_artifact_dir or ""),
+        )
         self.host._call_js("onTrainFailed", {"message": message})
 
     def _on_train_thread_finished(self):

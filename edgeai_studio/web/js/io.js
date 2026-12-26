@@ -123,8 +123,114 @@ function onExportYoloResult(info) {
     return;
   }
   showToast(info.message || 'YOLO 导出完成，已绑定训练数据集');
+  if (typeof requestExportedDatasetsList === 'function') requestExportedDatasetsList();
   if (typeof switchPage === 'function') switchPage('train');
 }
+
+function requestExportedDatasetsList() {
+  const el = document.getElementById('exportedDatasetsList');
+  if (el && !el.dataset.loaded) {
+    el.innerHTML = '<div class="py-6 text-center text-slate-500 text-[13px]">加载中…</div>';
+  }
+  studioBridge('studio://datasets-list');
+}
+
+function onExportedDatasetsListed(info) {
+  const el = document.getElementById('exportedDatasetsList');
+  if (!el) return;
+  el.dataset.loaded = '1';
+  const list = (info && info.ok && Array.isArray(info.datasets)) ? info.datasets : [];
+  if (!info || !info.ok) {
+    el.innerHTML = `<div class="py-6 text-center text-rose-400 text-[13px]">${(info && info.message) || '加载失败'}</div>`;
+    return;
+  }
+  if (!list.length) {
+    el.innerHTML = '<div class="py-6 text-center text-slate-500 text-[13px]">暂无历史导出。在标注页「保存并导出」YOLO 后会出现在这里。</div>';
+    return;
+  }
+  el.innerHTML = list.map((ds) => {
+    const root = String(ds.root || '');
+    const yaml = String(ds.data_yaml || root);
+    const classes = Array.isArray(ds.class_names) ? ds.class_names.slice(0, 6).join(', ') : '';
+    const more = Array.isArray(ds.class_names) && ds.class_names.length > 6 ? '…' : '';
+    const ok = ds.ok !== false;
+    const time = _formatExportedDsTime(ds.modified_at);
+    const encRoot = encodeURIComponent(root);
+    const encYaml = encodeURIComponent(yaml);
+    return `
+      <div class="theme-subpanel flex flex-wrap items-start gap-3 px-3.5 py-3 rounded-xl border border-slate-800 bg-[#0B0F17]">
+        <div class="flex-1 min-w-0 space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[13px] font-medium theme-text-main truncate">${_escDs(ds.name)}</span>
+            <span class="text-[10px] ${ok ? 'text-emerald-400' : 'text-amber-400'}">${ok ? '可用' : '需检查'}</span>
+            <span class="text-[11px] text-slate-500 ml-auto">${time}</span>
+          </div>
+          <div class="text-[12px] text-slate-400">图像 ${ds.image_count || 0} · 标签 ${ds.label_count || 0}${classes ? ` · ${ _escDs(classes + more)}` : ''}</div>
+          <div class="text-[10px] font-mono text-slate-500 truncate" title="${_escDs(root)}">${_escDs(root)}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition" onclick="studioBridge('studio://open-path?path=' + '${encRoot}')">打开</button>
+          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-blue-600/20 border border-blue-500/40 text-blue-400 hover:bg-blue-600/30 transition" onclick="useExportedDataset(decodeURIComponent('${encYaml}'))">用于训练</button>
+          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-rose-600/15 border border-rose-500/30 text-rose-400 hover:bg-rose-600/25 transition" data-ds-root="${encRoot}" data-ds-name="${_escDs(ds.name)}" onclick="deleteExportedDataset(decodeURIComponent(this.dataset.dsRoot), this.dataset.dsName)">删除</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function _escDs(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function _formatExportedDsTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch (_) {
+    return String(iso);
+  }
+}
+
+function useExportedDataset(path) {
+  const p = String(path || '').trim();
+  if (!p) return;
+  showToast('正在选用数据集…');
+  studioBridge(`studio://datasets-use?path=${encodeURIComponent(p)}`);
+}
+
+function onExportedDatasetUseResult(info) {
+  if (!info || !info.ok) {
+    showToast((info && info.message) || '选用失败');
+    return;
+  }
+  showToast(info.message || '已绑定训练数据集');
+  if (typeof switchPage === 'function') switchPage('train');
+}
+
+async function deleteExportedDataset(path, name) {
+  const p = String(path || '').trim();
+  if (!p) return;
+  const label = name || p;
+  const ok = await studioConfirm(`确定删除导出数据集「${label}」？\n此操作不可恢复。`, {
+    title: '删除历史数据集',
+    okText: '删除',
+    cancelText: '取消',
+    danger: true,
+  });
+  if (!ok) return;
+  studioBridge(`studio://datasets-delete?path=${encodeURIComponent(p)}`);
+}
+
+function onExportedDatasetDeleted(info) {
+  showToast((info && info.message) || (info && info.ok ? '已删除' : '删除失败'));
+}
+
 function renderDatasetGrid() {
   document.getElementById('dsVerifiedStat').textContent = `${frames.filter(f=>f.status!=='pending').length} / ${frames.length}`;
   document.getElementById('dsTotalCount').textContent = `${frames.length} 张`;

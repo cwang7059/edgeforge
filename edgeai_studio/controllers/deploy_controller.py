@@ -10,6 +10,7 @@ from edgeai_studio.deploy_ssh import (
     probe_device,
     save_devices,
 )
+from edgeai_studio.history_db import append_event
 from edgeai_studio.workers import DeploySshWorker
 
 if TYPE_CHECKING:
@@ -152,15 +153,44 @@ class DeployController:
             save_devices(list(by_id.values()))
         except Exception:  # noqa: BLE001
             pass
+        info = result or {}
+        rows = info.get("results") or []
+        ok_n = sum(1 for r in rows if isinstance(r, dict) and r.get("ok"))
+        fail_n = sum(1 for r in rows if isinstance(r, dict) and not r.get("ok"))
+        overall_ok = bool(info.get("ok", fail_n == 0 and ok_n > 0))
+        names = [
+            str(r.get("name") or r.get("host") or r.get("id") or "")
+            for r in rows
+            if isinstance(r, dict)
+        ]
+        names = [n for n in names if n][:6]
+        summary = str(info.get("message") or "").strip()
+        if not summary:
+            summary = f"成功 {ok_n} · 失败 {fail_n}"
+            if names:
+                summary += f" · {', '.join(names)}"
+        append_event(
+            kind="deploy",
+            title="端侧部署" if overall_ok else "端侧部署部分失败",
+            summary=summary,
+            status="ok" if overall_ok else "fail",
+            detail={"ok": ok_n, "fail": fail_n, "devices": names},
+        )
         self.host._call_js(
             "onDeployResult",
             {
-                **(result or {}),
+                **info,
                 "devices": [d.to_public_dict() for d in load_devices()],
             },
         )
 
     def _on_deploy_failed(self, message: str):
+        append_event(
+            kind="deploy",
+            title="端侧部署失败",
+            summary=str(message or "下发失败"),
+            status="fail",
+        )
         self.host._call_js(
             "onDeployResult",
             {"ok": False, "message": f"下发失败：{message}", "results": []},
