@@ -201,12 +201,22 @@ async function onStudioSessionLoaded(payload) {
   const miss = payload.missing
     ? `\n（另有 ${payload.missing} 张原文件已找不到）`
     : '';
+  showToast(`发现上次标注草稿（${n} 张），请确认是否恢复`);
   const ok = await studioConfirm(
-    `发现上次标注会话：${n} 张图像。${miss}\n\n是否恢复到关闭前的工作台？`,
-    { title: '恢复工作台', okText: '恢复', cancelText: '重新开始' }
+    `检测到未完成的标注工作台：${n} 张图像。${miss}\n\n恢复后可继续上次的标签、框与质检进度。`,
+    { title: '恢复工作台', okText: '恢复上次', cancelText: '重新开始' }
   );
   if (!ok) {
+    const drop = await studioConfirm(
+      '确定放弃上次进度并清空草稿？\n此操作不可撤销，需重新导入素材。',
+      { title: '确认重新开始', okText: '清空并重新开始', cancelText: '返回', danger: true }
+    );
+    if (!drop) {
+      // 返回后再问一次主确认，避免误点「重新开始」直接丢草稿
+      return onStudioSessionLoaded(payload);
+    }
     studioBridge('studio://session-clear');
+    showToast('已清空草稿，可重新导入素材');
     return;
   }
   _sessionRestoring = true;

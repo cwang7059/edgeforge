@@ -411,7 +411,7 @@
         <button type="button" title="最大化" onclick="location.href='studio://maximize'">
           <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>
         </button>
-        <button type="button" class="win-close" title="关闭" onclick="location.href='studio://close'">
+        <button type="button" class="win-close" title="关闭" onclick="if(typeof onStudioCloseRequest==='function')onStudioCloseRequest();else location.href='studio://close'">
           <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" viewBox="0 0 24 24"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>
         </button>
       </div>

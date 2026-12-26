@@ -69,6 +69,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
         self._labeling_wrapper = None
         self._studio_cmd_at: dict[str, float] = {}
+        self._allow_close = False
 
         self.view = QWebEngineView(self)
         self.page = StudioWebPage(self)
@@ -104,8 +105,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.view.loadFinished.connect(self._on_prototype_loaded)
         self._load_prototype()
 
-        QtGui.QShortcut(QtGui.QKeySequence("Alt+F4"), self, activated=self.close)
-        QtGui.QShortcut(QtGui.QKeySequence("Ctrl+W"), self, activated=self.close)
+        QtGui.QShortcut(QtGui.QKeySequence("Alt+F4"), self, activated=self.request_close)
+        QtGui.QShortcut(QtGui.QKeySequence("Ctrl+W"), self, activated=self.request_close)
         QtGui.QShortcut(
             QtGui.QKeySequence("F11"), self, activated=self.toggle_maximize
         )
@@ -132,7 +133,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "minimize": lambda _url: self.showMinimized(),
             "maximize": lambda _url: self.toggle_maximize(),
             "restore": lambda _url: self.toggle_maximize(),
-            "close": lambda _url: self.close(),
+            "close": lambda _url: self.request_close(),
+            "close-confirmed": lambda _url: self.confirm_close(),
             "reload": lambda _url: self.reload_prototype(),
             "annotate": lambda _url: self.show_annotate(),
             "dataset": lambda _url: self.show_section("dataset"),
@@ -240,9 +242,28 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         if not self.isMaximized():
             self.showMaximized()
 
+    def request_close(self):
+        """Ask the HTML UI to confirm; idle/empty may close immediately via JS."""
+        if self._allow_close:
+            self.close()
+            return
+        try:
+            self._call_js("onStudioCloseRequest", {})
+        except RuntimeError:
+            self._allow_close = True
+            self.close()
+
+    def confirm_close(self):
+        """JS confirmed — actually quit."""
+        self._allow_close = True
+        self.close()
+
     def closeEvent(self, event):
-        # 不在此异步拉 JS：关闭后 QWebEngineView 已销毁，回调会崩。
-        # 工作台草稿依赖运行中的防抖 session-save。
+        # 工作台草稿依赖运行中的防抖 session-save；关闭确认走 onStudioCloseRequest。
+        if not self._allow_close:
+            event.ignore()
+            self.request_close()
+            return
         if self._labeling_wrapper is not None:
             self._labeling_wrapper.closeEvent(event)
             if not event.isAccepted():
@@ -267,7 +288,9 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         # 主框架 + iframe 双通道可能连发；短时去重
         now = time.monotonic()
         last = self._studio_cmd_at.get(cmd, 0.0)
-        if now - last < 0.35 and cmd not in {"minimize", "maximize", "restore", "close"}:
+        if now - last < 0.35 and cmd not in {
+            "minimize", "maximize", "restore", "close", "close-confirmed",
+        }:
             return
         self._studio_cmd_at[cmd] = now
 
@@ -309,5 +332,5 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         menu.addAction("最小化", self.showMinimized)
         menu.addAction("刷新 (F5)", self.reload_prototype)
         menu.addSeparator()
-        menu.addAction("关闭 (Ctrl+W)", self.close)
+        menu.addAction("关闭 (Ctrl+W)", self.request_close)
         menu.exec(self.view.mapToGlobal(pos))

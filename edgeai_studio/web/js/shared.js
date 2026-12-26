@@ -68,6 +68,79 @@ const StudioState = {
 };
 
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+/** 关闭前任务摘要：有进行中任务或已导入样本时需二次确认 */
+function buildStudioCloseSummary() {
+  const list = Array.isArray(frames) ? frames : [];
+  const nFrames = list.length;
+  let nBoxes = 0;
+  let nPass = 0;
+  let nReject = 0;
+  let nPending = 0;
+  list.forEach((f) => {
+    nBoxes += (f.boxes || []).length;
+    const s = f.status || 'pending';
+    if (s === 'pass') nPass += 1;
+    else if (s === 'reject') nReject += 1;
+    else nPending += 1;
+  });
+  const nLabels = Array.isArray(labels) ? labels.length : 0;
+  const busy = [];
+  if (typeof _trainBusy !== 'undefined' && _trainBusy) busy.push('模型训练进行中');
+  if (typeof _exportingYolo !== 'undefined' && _exportingYolo) busy.push('正在导出 YOLO 工程');
+  if (typeof _savingLabels !== 'undefined' && _savingLabels) busy.push('正在保存标注文件');
+  if (typeof _deployBusy !== 'undefined' && _deployBusy) busy.push('端侧部署进行中');
+  if (typeof _aiInferBusy !== 'undefined' && _aiInferBusy) busy.push('AI 预标注进行中');
+
+  const lines = [];
+  if (busy.length) {
+    lines.push('当前仍有进行中的任务：');
+    busy.forEach((b) => lines.push(`· ${b}`));
+    lines.push('');
+    lines.push('强行关闭可能中断上述任务。');
+    lines.push('');
+  }
+  if (nFrames > 0) {
+    lines.push('当前工作台内容：');
+    lines.push(`· 样本 ${nFrames} 张 · 标注框 ${nBoxes} 个 · 标签 ${nLabels} 个`);
+    lines.push(`· 质检：合格 ${nPass} · 不合格 ${nReject} · 未验收 ${nPending}`);
+    lines.push('');
+    lines.push('关闭后可在下次启动时选择恢复草稿（桌面壳导入的样本）。');
+    lines.push('');
+  } else if (!busy.length) {
+    lines.push('当前工作台空闲，没有进行中的任务。');
+    lines.push('');
+  }
+  lines.push(busy.length ? '确定仍要退出吗？' : '确定退出 EdgeAI Studio 吗？');
+  return {
+    title: busy.length ? '任务进行中 · 确认退出' : (nFrames > 0 ? '确认退出' : '退出软件'),
+    okText: busy.length ? '仍要退出' : '退出',
+    cancelText: '继续工作',
+    danger: true,
+    message: lines.join('\n'),
+  };
+}
+
+let _studioCloseConfirming = false;
+async function onStudioCloseRequest() {
+  if (_studioCloseConfirming) return;
+  _studioCloseConfirming = true;
+  try {
+    const summary = buildStudioCloseSummary();
+    showToast(summary.title);
+    const ok = await studioConfirm(summary.message, {
+      title: summary.title,
+      okText: summary.okText,
+      cancelText: summary.cancelText,
+      danger: summary.danger,
+    });
+    if (!ok) return;
+    if (typeof scheduleSessionSave === 'function') scheduleSessionSave(true);
+    studioBridge('studio://close-confirmed');
+  } finally {
+    _studioCloseConfirming = false;
+  }
+}
 function openImportModal() { document.getElementById('importModal').classList.remove('hidden'); }
 let _studioBridgeFrame = null;
 function studioBridge(url) {
