@@ -34,3 +34,4 @@ renderColorPalette();
 setTool('draw');
 selectFrame(0);
 renderDatasetGrid();
+if (typeof initAnnotateSplit === 'function') initAnnotateSplit();

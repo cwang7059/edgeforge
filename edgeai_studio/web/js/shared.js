@@ -355,10 +355,13 @@ function switchPage(pageId, fromShell, opts) {
       ? 'hidden sm:flex items-center gap-3'
       : 'hidden';
   }
+  // 分栏拖拽必须在 skipRender 时也初始化（导入进标注页会 skipRender）
+  if (pageId === 'annotate' && typeof initAnnotateSplit === 'function') {
+    initAnnotateSplit();
+  }
   if (skipRender) return;
   if (pageId === 'dataset') renderDatasetGrid();
   if (pageId === 'annotate') {
-    initAnnotateSplit();
     renderThumbs();
     renderAll();
     requestAnimationFrame(() => fitAnnotateCanvas());

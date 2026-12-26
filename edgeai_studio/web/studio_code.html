@@ -319,15 +319,18 @@
       width: var(--annotate-film-w) !important;
       min-width: 96px; max-width: 320px;
       position: relative;
+      z-index: 3; /* 高于画布，保证溢出分隔条可点 */
     }
     #annotateRightPanel {
       width: var(--annotate-right-w) !important;
       min-width: 220px; max-width: 480px;
       position: relative;
+      z-index: 3;
     }
+    #canvasViewport { position: relative; z-index: 1; }
     .annotate-gutter {
-      position: absolute; top: 0; bottom: 0; width: 10px;
-      cursor: col-resize; z-index: 6;
+      position: absolute; top: 0; bottom: 0; width: 14px;
+      cursor: col-resize; z-index: 20;
       touch-action: none; user-select: none;
     }
     .annotate-gutter::before {
@@ -340,9 +343,9 @@
       width: 3px; background: #3b82f6;
       box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
     }
-    #annotateGutterFilm { right: -5px; }
-    #filmstripPanel.dock-right #annotateGutterFilm { left: -5px; right: auto; }
-    #annotateGutterRight { left: -5px; }
+    #annotateGutterFilm { right: -7px; }
+    #filmstripPanel.dock-right #annotateGutterFilm { left: -7px; right: auto; }
+    #annotateGutterRight { left: -7px; }
     body.annotate-split-dragging {
       cursor: col-resize !important;
       user-select: none !important;
