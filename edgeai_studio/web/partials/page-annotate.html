@@ -62,7 +62,7 @@
         <button onclick="copyPrevFrameBoxes()" class="w-8 h-8 rounded-lg hover:bg-slate-700/40 text-indigo-400 flex items-center justify-center" title="复制上一帧框 (C)">📋</button>
         <div class="w-6 h-px bg-slate-700 my-0.5"></div>
         <div class="flex flex-col gap-1 items-center" title="当前标签颜色">
-          <input id="activeColorPicker" type="color" value="#6366f1" onchange="setActiveLabelColor(this.value)" class="w-7 h-7 rounded cursor-pointer border border-slate-600 bg-transparent p-0" />
+          <button type="button" id="activeColorPicker" onclick="pickActiveLabelColor()" class="w-7 h-7 rounded cursor-pointer border border-slate-600 shrink-0" style="background:#6366f1" title="当前标签颜色"></button>
           <div id="colorPalette" class="flex flex-col gap-1"></div>
         </div>
         <div class="w-6 h-px bg-slate-700 my-0.5"></div>
@@ -127,6 +127,7 @@
           <button onclick="switchRightTab('vlm')" id="tab-vlm" class="flex-1 py-2.5 text-center font-medium text-slate-400">图文描述</button>
         </div>
         <div id="panel-objects" class="flex-1 p-3 overflow-y-auto space-y-3">
+          <div class="text-[11px] text-slate-400">下拉可切换类别；✎ / 画框标签双击可改名称</div>
           <div id="objectsList" class="space-y-2"></div>
           <div class="pt-3 border-t border-slate-800 space-y-2">
             <div class="text-[11px] text-slate-400">本帧质检备注</div>
@@ -140,7 +141,8 @@
           </div>
           <div id="labelsList" class="space-y-2"></div>
           <div class="pt-2 border-t border-slate-800 flex gap-1.5 items-center">
-            <input id="newLabelColor" type="color" value="#06b6d4" class="w-8 h-8 rounded cursor-pointer border border-slate-600 bg-transparent p-0 shrink-0" title="新标签颜色">
+            <button type="button" id="newLabelColorSwatch" onclick="pickNewLabelColor()" class="w-8 h-8 rounded cursor-pointer border border-slate-600 shrink-0" style="background:#06b6d4" title="新标签颜色"></button>
+            <input id="newLabelColor" type="hidden" value="#06b6d4" data-color="#06b6d4">
             <input id="newLabelInput" type="text" placeholder="新标签名" class="theme-subpanel flex-1 bg-[#0B0F17] border border-slate-700 rounded-md px-2 py-1 focus:outline-none focus:border-blue-500" onkeydown="if(event.key==='Enter'){event.preventDefault();addNewLabel();}">
             <button onclick="addNewLabel()" class="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white shrink-0">＋ 添加</button>
           </div>

@@ -135,21 +135,24 @@ function getLabelColor(name) { return labels.find(l => l.name === name)?.color |
 function getAnnColor(b) { return b.color || getLabelColor(b.label); }
 function activeLabelColor() { return getLabelColor(activeLabel); }
 
+function _syncActiveColorSwatch(color) {
+  const picker = document.getElementById('activeColorPicker');
+  if (!picker) return;
+  picker.style.background = color;
+  if ('value' in picker) picker.value = color;
+}
+
 function setActiveLabelColor(color) {
   const lbl = labels.find(l => l.name === activeLabel);
   if (lbl) lbl.color = color;
-  const picker = document.getElementById('activeColorPicker');
-  if (picker) picker.value = color;
+  _syncActiveColorSwatch(color);
   renderAll();
 }
 
 function setLabelColor(idx, color) {
   if (!labels[idx]) return;
   labels[idx].color = color;
-  if (labels[idx].name === activeLabel) {
-    const picker = document.getElementById('activeColorPicker');
-    if (picker) picker.value = color;
-  }
+  if (labels[idx].name === activeLabel) _syncActiveColorSwatch(color);
   renderAll();
 }
 
@@ -342,9 +345,10 @@ function renderBoxes() {
     return `
       <div data-box-id="${b.id}" onmousedown="startDragBox(event, ${b.id})" class="bbox-item absolute cursor-move ${selected ? 'ring-2 ring-white z-10' : ''}"
            style="left:${b.x}%; top:${b.y}%; width:${b.w}%; height:${b.h}%; border: 2px solid ${color}; background-color: ${color}${hexOpacity};">
-        <div class="absolute -top-5 -left-0.5 px-1.5 py-0.2 rounded-t text-[10px] font-medium text-white flex items-center gap-1 whitespace-nowrap pointer-events-none" style="background:${color}">
-          <span>${b.conf ? `${b.label} · ${b.conf}` : b.label}</span>
-          <span class="text-[8px] bg-black/25 px-1 rounded">${b.source}</span>
+        <div class="absolute -top-5 -left-0.5 px-1.5 py-0.2 rounded-t text-[10px] font-medium text-white flex items-center gap-1 whitespace-nowrap cursor-pointer" style="background:${color}"
+             title="双击改名称" onmousedown="event.stopPropagation()" ondblclick="event.stopPropagation(); renameBoxLabel(${b.id})">
+          <span>${_escapeHtml(b.conf ? `${b.label} · ${b.conf}` : b.label)}</span>
+          <span class="text-[8px] bg-black/25 px-1 rounded">${_escapeHtml(b.source || '')}</span>
         </div>
         ${handles}
       </div>`;
@@ -529,14 +533,93 @@ function applyRectResize(p) {
   resizeBox.conf = null;
 }
 
+function ensureLabelInLibrary(name, color) {
+  const n = String(name || '').trim();
+  if (!n) return null;
+  let lbl = labels.find((l) => l.name === n);
+  if (!lbl) {
+    lbl = {
+      name: n,
+      color: color || palette[labels.length % palette.length],
+      visible: true,
+    };
+    labels.push(lbl);
+  }
+  return lbl;
+}
+
 function changeBoxLabel(id, lbl) {
+  const name = String(lbl || '').trim();
+  if (!name) return;
   pushHistory();
-  const b = frames[currentIndex].boxes.find(x => x.id === id);
-  if (b) { b.label = lbl; b.color = getLabelColor(lbl); b.source = '人工确认'; b.conf = null; }
+  const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
+  if (!b) return;
+  ensureLabelInLibrary(name, b.color);
+  b.label = name;
+  b.color = getLabelColor(name);
+  b.source = '人工确认';
+  b.conf = null;
   renderAll();
 }
+
+async function renameBoxLabel(id) {
+  const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
+  if (!b) return;
+  const next = await studioPrompt('修改该对象的标签名：', b.label || '', { title: '重命名对象标签' });
+  if (next == null) return;
+  const name = String(next).trim();
+  if (!name || name === b.label) return;
+  changeBoxLabel(id, name);
+  showToast(`已改为：${name}`);
+}
+
+async function pickAnnColor(id) {
+  const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
+  if (!b) return;
+  const color = await studioPickColor(getAnnColor(b), { title: '对象颜色' });
+  if (!color) return;
+  setAnnColor(id, color);
+}
+
+async function pickLabelColor(idx) {
+  if (!labels[idx]) return;
+  const color = await studioPickColor(labels[idx].color, { title: '标签颜色' });
+  if (!color) return;
+  setLabelColor(idx, color);
+}
+
+async function pickActiveLabelColor() {
+  const color = await studioPickColor(activeLabelColor(), { title: '当前标签颜色' });
+  if (!color) return;
+  setActiveLabelColor(color);
+}
+
+async function pickNewLabelColor() {
+  const el = document.getElementById('newLabelColor');
+  const cur = el?.dataset?.color || el?.value || '#06b6d4';
+  const color = await studioPickColor(cur, { title: '新标签颜色' });
+  if (!color) return;
+  if (el) {
+    el.dataset.color = color;
+    el.value = color;
+    el.style.background = color;
+  }
+  const swatch = document.getElementById('newLabelColorSwatch');
+  if (swatch) swatch.style.background = color;
+}
+
 function toggleBoxVis(id) { const b = frames[currentIndex].boxes.find(x => x.id === id); if (b) b.visible = !b.visible; renderAll(); }
 function removeBox(id) { pushHistory(); frames[currentIndex].boxes = frames[currentIndex].boxes.filter(x => x.id !== id); renderAll(); }
+
+function _boxLabelOptionsHtml(current) {
+  const names = [...new Set([
+    ...labels.map((l) => l.name),
+    ...(current ? [current] : []),
+  ].filter(Boolean))];
+  return names.map((n) =>
+    `<option value="${_escapeHtml(n)}"${n === current ? ' selected' : ''}>${_escapeHtml(n)}</option>`
+  ).join('');
+}
 
 function renderObjectsList() {
   const f = frames[currentIndex];
@@ -547,12 +630,27 @@ function renderObjectsList() {
   }
   document.getElementById('objCountBadge').textContent = f.boxes.length;
   document.getElementById('objectsList').innerHTML = f.boxes.length ? f.boxes.map(b => `
-    <div onclick="selectedBoxId=${b.id}; renderBoxes(); renderObjectsList();" class="theme-subpanel p-2 rounded-lg border flex items-center justify-between cursor-pointer ${b.id===selectedBoxId ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
-      <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm" style="background:${getAnnColor(b)}"></span><div><div class="font-medium">${b.label} <span class="text-[10px] text-slate-500">${shapeTypeName[b.type || 'rect'] || ''}</span></div><div class="text-[10px] text-slate-400">${b.source}</div></div></div>
-      <div class="flex gap-1 items-center">
-        <input type="color" value="${getAnnColor(b)}" onclick="event.stopPropagation()" onchange="setAnnColor(${b.id}, this.value)" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="对象颜色">
-        <button onclick="event.stopPropagation(); toggleBoxVis(${b.id})">${b.visible ? '👁' : '🚫'}</button>
-        <button onclick="event.stopPropagation(); removeBox(${b.id})" class="text-rose-400">✕</button>
+    <div onclick="selectedBoxId=${b.id}; renderBoxes(); renderObjectsList();" class="theme-subpanel p-2.5 rounded-lg border space-y-2 cursor-pointer ${b.id===selectedBoxId ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${getAnnColor(b)}"></span>
+          <div class="min-w-0">
+            <div class="font-medium truncate">${_escapeHtml(b.label)} <span class="text-[10px] text-slate-500">${shapeTypeName[b.type || 'rect'] || ''}</span></div>
+            <div class="text-[10px] text-slate-400">${_escapeHtml(b.source || '')}${b.conf != null ? ` · ${b.conf}` : ''}</div>
+          </div>
+        </div>
+        <div class="flex gap-0.5 items-center shrink-0" onclick="event.stopPropagation()">
+          <button type="button" onclick="pickAnnColor(${b.id})" class="w-5 h-5 rounded border border-slate-600 shrink-0" style="background:${getAnnColor(b)}" title="对象颜色"></button>
+          <button type="button" onclick="renameBoxLabel(${b.id})" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-blue-300 hover:bg-slate-700/50" title="改名称">✎</button>
+          <button type="button" onclick="toggleBoxVis(${b.id})" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-700/50" title="显隐">${b.visible === false ? '🚫' : '👁'}</button>
+          <button type="button" onclick="removeBox(${b.id})" class="px-1.5 py-0.5 rounded text-rose-400 hover:bg-rose-500/10" title="删除">✕</button>
+        </div>
+      </div>
+      <div onclick="event.stopPropagation()" class="flex items-center gap-1.5">
+        <span class="text-[10px] text-slate-500 shrink-0">类别</span>
+        <select onchange="changeBoxLabel(${b.id}, this.value)" class="theme-subpanel flex-1 min-w-0 bg-[#0B0F17] border border-slate-700 rounded-md px-1.5 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500" title="切换到标签库中的类别">
+          ${_boxLabelOptionsHtml(b.label)}
+        </select>
       </div>
     </div>`).join('') : `<div class="text-center py-6 text-slate-500">当前帧暂无标注；可用矩形 / 多边形 / 折线绘制，或按 C 复制上一帧</div>`;
 }
@@ -625,8 +723,7 @@ function renderLabelsList() {
   if (!activeLabel || !labels.some(l => l.name === activeLabel)) activeLabel = labels[0].name;
   hint.textContent = activeLabel;
   const activeColor = activeLabelColor();
-  const picker = document.getElementById('activeColorPicker');
-  if (picker) picker.value = activeColor;
+  _syncActiveColorSwatch(activeColor);
   hint.style.color = activeColor;
   const used = usedLabelNames();
   document.getElementById('labelsList').innerHTML = labels.map((l, idx) => {
@@ -635,7 +732,7 @@ function renderLabelsList() {
     return `
     <div onclick="activeLabel=labels[${idx}].name; renderLabelsList();" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
       <div class="flex items-center gap-2 min-w-0 flex-1">
-        <input type="color" value="${l.color}" onclick="event.stopPropagation()" onchange="setLabelColor(${idx}, this.value)" class="w-6 h-6 rounded cursor-pointer border border-slate-600 bg-transparent p-0 shrink-0" title="标签颜色">
+        <button type="button" onclick="event.stopPropagation(); pickLabelColor(${idx})" class="w-6 h-6 rounded border border-slate-600 shrink-0" style="background:${l.color}" title="标签颜色"></button>
         <span class="font-medium truncate" title="${nameHtml}">${nameHtml}</span>
         <span class="text-[10px] text-slate-500 font-mono shrink-0">${n}</span>
       </div>
@@ -658,18 +755,19 @@ function addNewLabel() {
   const inp = document.getElementById('newLabelInput'), name = inp.value.trim();
   if (!name) { showToast('请输入标签名'); return; }
   if (labels.some(l => l.name === name)) { showToast('标签已存在'); return; }
-  const color = document.getElementById('newLabelColor')?.value || palette[labels.length % palette.length];
+  const colorEl = document.getElementById('newLabelColor');
+  const color = colorEl?.dataset?.color || colorEl?.value || palette[labels.length % palette.length];
   labels.push({ name, color, visible: true });
   activeLabel = name; inp.value = '';
   renderLabelsList();
   showToast(`已添加标签：${name}`);
 }
 
-function renameLabel(idx) {
+async function renameLabel(idx) {
   const lbl = labels[idx];
   if (!lbl) return;
   const oldName = lbl.name;
-  const next = window.prompt(`重命名标签「${oldName}」：`, oldName);
+  const next = await studioPrompt(`重命名标签「${oldName}」：`, oldName, { title: '重命名标签' });
   if (next == null) return;
   const name = String(next).trim();
   if (!name || name === oldName) return;
@@ -685,20 +783,22 @@ function renameLabel(idx) {
   showToast(used ? `已重命名，并更新 ${used} 个框` : `已重命名：${name}`);
 }
 
-function deleteLabel(idx) {
+async function deleteLabel(idx) {
   const lbl = labels[idx];
   if (!lbl) return;
   const name = lbl.name;
   const used = countBoxesWithLabel(name);
   let dropBoxes = false;
   if (used > 0) {
-    const ok = window.confirm(
-      `标签「${name}」仍被 ${used} 个框使用。\n\n确定：删除标签并移除这些框\n取消：不删除`
+    const ok = await studioConfirm(
+      `标签「${name}」仍被 ${used} 个框使用。\n\n确定将删除标签并移除这些框。`,
+      { title: '删除标签', okText: '删除并清框', danger: true }
     );
     if (!ok) return;
     dropBoxes = true;
-  } else if (!window.confirm(`删除未使用标签「${name}」？`)) {
-    return;
+  } else {
+    const ok = await studioConfirm(`删除未使用标签「${name}」？`, { title: '删除标签', okText: '删除', danger: true });
+    if (!ok) return;
   }
   let removed = 0;
   if (dropBoxes) removed = removeBoxesWithLabel(name);
@@ -708,14 +808,18 @@ function deleteLabel(idx) {
   showToast(removed ? `已删除标签，并移除 ${removed} 个框` : `已删除标签：${name}`);
 }
 
-function clearUnusedLabels() {
+async function clearUnusedLabels() {
   if (!labels.length) { showToast('标签库为空'); return; }
   const used = usedLabelNames();
   const before = labels.length;
   const kept = labels.filter((l) => used.has(l.name));
   const dropped = before - kept.length;
   if (!dropped) { showToast('没有未使用的标签'); return; }
-  if (!window.confirm(`将清除 ${dropped} 个未使用标签（有框的保留）。继续？`)) return;
+  const ok = await studioConfirm(
+    `将清除 ${dropped} 个未使用标签（有框的保留）。继续？`,
+    { title: '清除未使用标签', okText: '清除' }
+  );
+  if (!ok) return;
   labels = kept;
   if (!labels.some((l) => l.name === activeLabel)) activeLabel = labels[0]?.name || '';
   renderAll();

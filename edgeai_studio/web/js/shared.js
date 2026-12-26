@@ -163,6 +163,176 @@ function showToast(msg) {
   setTimeout(() => t.classList.add('hidden'), 2600);
 }
 
+/** 与主界面一致的确认/输入/选色（替代系统 prompt / confirm / 颜色对话框） */
+let _studioDialogResolver = null;
+let _studioColorResolver = null;
+const _STUDIO_COLOR_SWATCHES = [
+  '#6366f1', '#818cf8', '#3b82f6', '#06b6d4', '#14b8a6', '#10b981', '#22c55e', '#84cc16',
+  '#f59e0b', '#f97316', '#ef4444', '#f43f5e', '#ec4899', '#a855f7', '#8b5cf6', '#64748b',
+  '#e2e8f0', '#94a3b8', '#475569', '#1e293b', '#0f172a', '#ffffff', '#000000', '#fbbf24',
+];
+
+function _normalizeHexColor(raw, fallback = '#6366f1') {
+  let s = String(raw || '').trim();
+  if (!s) return fallback;
+  if (s[0] !== '#') s = `#${s}`;
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    s = `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+  }
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
+}
+
+function _studioDialogFinish(value) {
+  const modal = document.getElementById('studioDialogModal');
+  if (modal) modal.classList.add('hidden');
+  const resolve = _studioDialogResolver;
+  _studioDialogResolver = null;
+  if (resolve) resolve(value);
+}
+
+function _studioDialogOk() {
+  const input = document.getElementById('studioDialogInput');
+  const isPrompt = input && !input.classList.contains('hidden');
+  _studioDialogFinish(isPrompt ? input.value : true);
+}
+
+function _studioDialogCancel() {
+  const input = document.getElementById('studioDialogInput');
+  const isPrompt = input && !input.classList.contains('hidden');
+  _studioDialogFinish(isPrompt ? null : false);
+}
+
+function studioConfirm(message, { title = '请确认', okText = '确定', cancelText = '取消', danger = false } = {}) {
+  return new Promise((resolve) => {
+    _studioDialogResolver = resolve;
+    const modal = document.getElementById('studioDialogModal');
+    const titleEl = document.getElementById('studioDialogTitle');
+    const msgEl = document.getElementById('studioDialogMessage');
+    const input = document.getElementById('studioDialogInput');
+    const okBtn = document.getElementById('studioDialogOkBtn');
+    const cancelBtn = document.getElementById('studioDialogCancelBtn');
+    if (!modal || !msgEl) { resolve(window.confirm(String(message || ''))); return; }
+    if (titleEl) titleEl.textContent = title;
+    msgEl.textContent = String(message || '');
+    if (input) { input.classList.add('hidden'); input.value = ''; }
+    if (cancelBtn) { cancelBtn.textContent = cancelText; cancelBtn.classList.remove('hidden'); }
+    if (okBtn) {
+      okBtn.textContent = okText;
+      okBtn.className = danger
+        ? 'px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium transition'
+        : 'px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition';
+    }
+    modal.classList.remove('hidden');
+  });
+}
+
+function studioPrompt(message, defaultValue = '', { title = '请输入', okText = '确定', cancelText = '取消' } = {}) {
+  return new Promise((resolve) => {
+    _studioDialogResolver = resolve;
+    const modal = document.getElementById('studioDialogModal');
+    const titleEl = document.getElementById('studioDialogTitle');
+    const msgEl = document.getElementById('studioDialogMessage');
+    const input = document.getElementById('studioDialogInput');
+    const okBtn = document.getElementById('studioDialogOkBtn');
+    const cancelBtn = document.getElementById('studioDialogCancelBtn');
+    if (!modal || !input) { resolve(window.prompt(String(message || ''), defaultValue)); return; }
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = String(message || '');
+    input.classList.remove('hidden');
+    input.value = defaultValue == null ? '' : String(defaultValue);
+    if (cancelBtn) { cancelBtn.textContent = cancelText; cancelBtn.classList.remove('hidden'); }
+    if (okBtn) {
+      okBtn.textContent = okText;
+      okBtn.className = 'px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition';
+    }
+    modal.classList.remove('hidden');
+    setTimeout(() => { input.focus(); input.select(); }, 30);
+  });
+}
+
+function _studioColorFinish(value) {
+  const modal = document.getElementById('studioColorModal');
+  if (modal) modal.classList.add('hidden');
+  const resolve = _studioColorResolver;
+  _studioColorResolver = null;
+  if (resolve) resolve(value);
+}
+
+function _studioColorSet(hex) {
+  const color = _normalizeHexColor(hex);
+  const preview = document.getElementById('studioColorPreview');
+  const input = document.getElementById('studioColorHex');
+  if (preview) preview.style.background = color;
+  if (input && document.activeElement !== input) input.value = color;
+  const wrap = document.getElementById('studioColorSwatches');
+  if (wrap) {
+    [...wrap.querySelectorAll('[data-swatch]')].forEach((btn) => {
+      const on = (btn.getAttribute('data-swatch') || '').toLowerCase() === color;
+      btn.classList.toggle('ring-2', on);
+      btn.classList.toggle('ring-white', on);
+      btn.classList.toggle('ring-offset-1', on);
+      btn.classList.toggle('ring-offset-[#111827]', on);
+    });
+  }
+}
+
+function _studioColorOnHexInput() {
+  const input = document.getElementById('studioColorHex');
+  if (!input) return;
+  const raw = input.value.trim();
+  if (/^#?[0-9a-fA-F]{6}$/.test(raw) || /^#?[0-9a-fA-F]{3}$/.test(raw)) {
+    _studioColorSet(_normalizeHexColor(raw));
+  }
+}
+
+function _studioColorOk() {
+  const input = document.getElementById('studioColorHex');
+  _studioColorFinish(_normalizeHexColor(input?.value));
+}
+
+function _studioColorCancel() {
+  _studioColorFinish(null);
+}
+
+function studioPickColor(current = '#6366f1', { title = '选择颜色' } = {}) {
+  return new Promise((resolve) => {
+    _studioColorResolver = resolve;
+    const modal = document.getElementById('studioColorModal');
+    const titleEl = modal?.querySelector('.font-semibold');
+    const wrap = document.getElementById('studioColorSwatches');
+    if (!modal || !wrap) { resolve(_normalizeHexColor(current)); return; }
+    if (titleEl) titleEl.textContent = title;
+    const initial = _normalizeHexColor(current);
+    const colors = [...new Set([initial, ..._STUDIO_COLOR_SWATCHES, ...(typeof palette !== 'undefined' ? palette : [])])];
+    wrap.innerHTML = colors.map((c) => {
+      const hex = _normalizeHexColor(c);
+      return `<button type="button" data-swatch="${hex}" title="${hex}" class="w-7 h-7 rounded-md border border-slate-600 hover:scale-110 transition" style="background:${hex}" onclick="_studioColorSet('${hex}')"></button>`;
+    }).join('');
+    _studioColorSet(initial);
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('studioColorHex')?.focus(), 30);
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  const dialog = document.getElementById('studioDialogModal');
+  const color = document.getElementById('studioColorModal');
+  const dialogOpen = dialog && !dialog.classList.contains('hidden');
+  const colorOpen = color && !color.classList.contains('hidden');
+  if (!dialogOpen && !colorOpen) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (colorOpen) _studioColorCancel();
+    else _studioDialogCancel();
+  } else if (e.key === 'Enter' && !e.shiftKey) {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'TEXTAREA') return;
+    e.preventDefault();
+    if (colorOpen) _studioColorOk();
+    else _studioDialogOk();
+  }
+});
+
 /** Shared busy / progress helpers — import · train · deploy · AI */
 const StudioUI = {
   el(idOrEl) {
