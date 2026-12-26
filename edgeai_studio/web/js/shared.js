@@ -183,24 +183,41 @@ function _normalizeHexColor(raw, fallback = '#6366f1') {
   return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
 }
 
+function _studioDialogHideInputs() {
+  const input = document.getElementById('studioDialogInput');
+  const ta = document.getElementById('studioDialogTextarea');
+  if (input) { input.classList.add('hidden'); input.value = ''; }
+  if (ta) { ta.classList.add('hidden'); ta.value = ''; }
+}
+
+function _studioDialogIsPrompt() {
+  const input = document.getElementById('studioDialogInput');
+  const ta = document.getElementById('studioDialogTextarea');
+  return (input && !input.classList.contains('hidden')) || (ta && !ta.classList.contains('hidden'));
+}
+
+function _studioDialogPromptValue() {
+  const ta = document.getElementById('studioDialogTextarea');
+  if (ta && !ta.classList.contains('hidden')) return ta.value;
+  const input = document.getElementById('studioDialogInput');
+  return input ? input.value : '';
+}
+
 function _studioDialogFinish(value) {
   const modal = document.getElementById('studioDialogModal');
   if (modal) modal.classList.add('hidden');
+  _studioDialogHideInputs();
   const resolve = _studioDialogResolver;
   _studioDialogResolver = null;
   if (resolve) resolve(value);
 }
 
 function _studioDialogOk() {
-  const input = document.getElementById('studioDialogInput');
-  const isPrompt = input && !input.classList.contains('hidden');
-  _studioDialogFinish(isPrompt ? input.value : true);
+  _studioDialogFinish(_studioDialogIsPrompt() ? _studioDialogPromptValue() : true);
 }
 
 function _studioDialogCancel() {
-  const input = document.getElementById('studioDialogInput');
-  const isPrompt = input && !input.classList.contains('hidden');
-  _studioDialogFinish(isPrompt ? null : false);
+  _studioDialogFinish(_studioDialogIsPrompt() ? null : false);
 }
 
 function studioConfirm(message, { title = '请确认', okText = '确定', cancelText = '取消', danger = false } = {}) {
@@ -209,13 +226,12 @@ function studioConfirm(message, { title = '请确认', okText = '确定', cancel
     const modal = document.getElementById('studioDialogModal');
     const titleEl = document.getElementById('studioDialogTitle');
     const msgEl = document.getElementById('studioDialogMessage');
-    const input = document.getElementById('studioDialogInput');
     const okBtn = document.getElementById('studioDialogOkBtn');
     const cancelBtn = document.getElementById('studioDialogCancelBtn');
     if (!modal || !msgEl) { resolve(window.confirm(String(message || ''))); return; }
     if (titleEl) titleEl.textContent = title;
     msgEl.textContent = String(message || '');
-    if (input) { input.classList.add('hidden'); input.value = ''; }
+    _studioDialogHideInputs();
     if (cancelBtn) { cancelBtn.textContent = cancelText; cancelBtn.classList.remove('hidden'); }
     if (okBtn) {
       okBtn.textContent = okText;
@@ -227,27 +243,37 @@ function studioConfirm(message, { title = '请确认', okText = '确定', cancel
   });
 }
 
-function studioPrompt(message, defaultValue = '', { title = '请输入', okText = '确定', cancelText = '取消' } = {}) {
+function studioPrompt(message, defaultValue = '', { title = '请输入', okText = '确定', cancelText = '取消', multiline = false } = {}) {
   return new Promise((resolve) => {
     _studioDialogResolver = resolve;
     const modal = document.getElementById('studioDialogModal');
     const titleEl = document.getElementById('studioDialogTitle');
     const msgEl = document.getElementById('studioDialogMessage');
     const input = document.getElementById('studioDialogInput');
+    const ta = document.getElementById('studioDialogTextarea');
     const okBtn = document.getElementById('studioDialogOkBtn');
     const cancelBtn = document.getElementById('studioDialogCancelBtn');
-    if (!modal || !input) { resolve(window.prompt(String(message || ''), defaultValue)); return; }
+    if (!modal || (!input && !ta)) { resolve(window.prompt(String(message || ''), defaultValue)); return; }
     if (titleEl) titleEl.textContent = title;
     if (msgEl) msgEl.textContent = String(message || '');
-    input.classList.remove('hidden');
-    input.value = defaultValue == null ? '' : String(defaultValue);
+    _studioDialogHideInputs();
+    const val = defaultValue == null ? '' : String(defaultValue);
+    const field = multiline && ta ? ta : input;
+    if (field) {
+      field.classList.remove('hidden');
+      field.value = val;
+    }
     if (cancelBtn) { cancelBtn.textContent = cancelText; cancelBtn.classList.remove('hidden'); }
     if (okBtn) {
       okBtn.textContent = okText;
       okBtn.className = 'px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition';
     }
     modal.classList.remove('hidden');
-    setTimeout(() => { input.focus(); input.select(); }, 30);
+    setTimeout(() => {
+      if (!field) return;
+      field.focus();
+      if (typeof field.select === 'function') field.select();
+    }, 30);
   });
 }
 

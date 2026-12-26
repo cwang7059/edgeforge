@@ -812,15 +812,85 @@ function removeBoxesWithLabel(name) {
   return removed;
 }
 
+/** 标签库多选（批量删除 / 合并） */
+let selectedLabelNames = new Set();
+
+function pruneSelectedLabels() {
+  const names = new Set(labels.map((l) => l && l.name).filter(Boolean));
+  selectedLabelNames = new Set([...selectedLabelNames].filter((n) => names.has(n)));
+}
+
+function syncLabelBatchBar() {
+  pruneSelectedLabels();
+  const n = selectedLabelNames.size;
+  const countEl = document.getElementById('labelSelCount');
+  if (countEl) countEl.textContent = `已选 ${n}`;
+  const mergeBtn = document.getElementById('labelBatchMergeBtn');
+  const delBtn = document.getElementById('labelBatchDeleteBtn');
+  const canMerge = n >= 2;
+  const canDel = n >= 1;
+  if (mergeBtn) {
+    mergeBtn.disabled = !canMerge;
+    mergeBtn.className = canMerge
+      ? 'ml-auto px-1.5 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-amber-300 hover:border-amber-500/40 cursor-pointer'
+      : 'ml-auto px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed';
+  }
+  if (delBtn) {
+    delBtn.disabled = !canDel;
+    delBtn.className = canDel
+      ? 'px-1.5 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-rose-400 hover:border-rose-500/40 cursor-pointer'
+      : 'px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed';
+  }
+}
+
+function toggleLabelSelect(name, checked) {
+  if (checked) selectedLabelNames.add(name);
+  else selectedLabelNames.delete(name);
+  syncLabelBatchBar();
+}
+
+function selectAllLabels() {
+  labels.forEach((l) => { if (l && l.name) selectedLabelNames.add(l.name); });
+  renderLabelsList();
+}
+
+function selectUnusedLabels() {
+  const used = usedLabelNames();
+  selectedLabelNames = new Set(labels.filter((l) => l && l.name && !used.has(l.name)).map((l) => l.name));
+  if (!selectedLabelNames.size) showToast('没有未使用的标签');
+  renderLabelsList();
+}
+
+function clearLabelSelection() {
+  selectedLabelNames.clear();
+  renderLabelsList();
+}
+
+function parseLabelNameList(raw) {
+  const parts = String(raw || '').split(/[\n\r,，;；\t]+/);
+  const out = [];
+  const seen = new Set();
+  parts.forEach((p) => {
+    const name = String(p || '').trim();
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    out.push(name);
+  });
+  return out;
+}
+
 function renderLabelsList() {
   document.getElementById('lblCountBadge').textContent = labels.length;
   const hint = document.getElementById('activeLabelHint');
+  pruneSelectedLabels();
   if (!labels.length) {
     activeLabel = '';
+    selectedLabelNames.clear();
     hint.textContent = '未设置';
     hint.style.color = '#64748b';
     document.getElementById('labelsList').innerHTML =
-      `<div class="text-center py-6 text-slate-500">暂无标签，请在下方添加后开始标注</div>`;
+      `<div class="text-center py-6 text-slate-500">暂无标签，请在下方添加或批量添加</div>`;
+    syncLabelBatchBar();
     return;
   }
   if (!activeLabel || !labels.some(l => l.name === activeLabel)) activeLabel = labels[0].name;
@@ -832,9 +902,11 @@ function renderLabelsList() {
   document.getElementById('labelsList').innerHTML = labels.map((l, idx) => {
     const n = used.has(l.name) ? countBoxesWithLabel(l.name) : 0;
     const nameHtml = _escapeHtml(l.name);
+    const checked = selectedLabelNames.has(l.name) ? 'checked' : '';
     return `
     <div onclick="activeLabel=labels[${idx}].name; renderLabelsList();" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
       <div class="flex items-center gap-2 min-w-0 flex-1">
+        <input type="checkbox" ${checked} onclick="event.stopPropagation(); toggleLabelSelect(labels[${idx}].name, this.checked)" class="shrink-0 rounded border-slate-600 bg-[#0B0F17] text-blue-500 focus:ring-0 focus:ring-offset-0" title="勾选以批量操作">
         <button type="button" onclick="event.stopPropagation(); pickLabelColor(${idx})" class="w-6 h-6 rounded border border-slate-600 shrink-0" style="background:${l.color}" title="标签颜色（同类框共用）"></button>
         <span class="font-medium truncate" title="${nameHtml}">${nameHtml}</span>
         <span class="text-[10px] text-slate-500 font-mono shrink-0">${n}</span>
@@ -846,6 +918,7 @@ function renderLabelsList() {
       </div>
     </div>`;
   }).join('');
+  syncLabelBatchBar();
 }
 
 function ensureCanAnnotate() {
@@ -891,6 +964,10 @@ async function renameLabel(idx) {
   lbl.name = name;
   if (used) renameBoxesLabel(oldName, name);
   if (activeLabel === oldName) activeLabel = name;
+  if (selectedLabelNames.has(oldName)) {
+    selectedLabelNames.delete(oldName);
+    selectedLabelNames.add(name);
+  }
   renderAll();
   showToast(used ? `已重命名，并更新 ${used} 个框` : `已重命名：${name}`);
 }
@@ -915,6 +992,7 @@ async function deleteLabel(idx) {
   let removed = 0;
   if (dropBoxes) removed = removeBoxesWithLabel(name);
   labels.splice(idx, 1);
+  selectedLabelNames.delete(name);
   if (activeLabel === name) activeLabel = labels[0]?.name || '';
   renderAll();
   showToast(removed ? `已删除标签，并移除 ${removed} 个框` : `已删除标签：${name}`);
@@ -933,9 +1011,100 @@ async function clearUnusedLabels() {
   );
   if (!ok) return;
   labels = kept;
+  pruneSelectedLabels();
   if (!labels.some((l) => l.name === activeLabel)) activeLabel = labels[0]?.name || '';
   renderAll();
   showToast(`已清除 ${dropped} 个未使用标签`);
+}
+
+async function addLabelsBulk() {
+  const raw = await studioPrompt(
+    '每行一个标签名，也可用逗号/分号分隔：',
+    '',
+    { title: '批量添加标签', okText: '添加', multiline: true }
+  );
+  if (raw == null) return;
+  const names = parseLabelNameList(raw);
+  if (!names.length) { showToast('未识别到标签名'); return; }
+  let added = 0;
+  let skipped = 0;
+  names.forEach((name) => {
+    if (labels.some((l) => l.name === name)) { skipped += 1; return; }
+    const color = allocUniqueLabelColor(palette[labels.length % palette.length], name);
+    labels.push({ name, color, visible: true });
+    added += 1;
+  });
+  if (added && !activeLabel) activeLabel = labels[0]?.name || '';
+  if (added) activeLabel = names.find((n) => labels.some((l) => l.name === n)) || activeLabel;
+  renderAll();
+  if (!added) showToast(skipped ? '这些标签均已存在' : '未添加任何标签');
+  else showToast(skipped ? `已添加 ${added} 个，跳过 ${skipped} 个已存在` : `已添加 ${added} 个标签`);
+}
+
+async function deleteSelectedLabels() {
+  pruneSelectedLabels();
+  const names = [...selectedLabelNames];
+  if (!names.length) { showToast('请先勾选标签'); return; }
+  let boxCount = 0;
+  names.forEach((n) => { boxCount += countBoxesWithLabel(n); });
+  const ok = await studioConfirm(
+    boxCount
+      ? `将删除 ${names.length} 个标签，并移除其下共 ${boxCount} 个标注框。\n\n${names.join('、')}`
+      : `将删除 ${names.length} 个未使用标签：\n${names.join('、')}`,
+    { title: '批量删除标签', okText: boxCount ? '删除并清框' : '删除', danger: true }
+  );
+  if (!ok) return;
+  let removed = 0;
+  names.forEach((n) => { removed += removeBoxesWithLabel(n); });
+  const drop = new Set(names);
+  labels = labels.filter((l) => !drop.has(l.name));
+  selectedLabelNames.clear();
+  if (!labels.some((l) => l.name === activeLabel)) activeLabel = labels[0]?.name || '';
+  renderAll();
+  showToast(removed ? `已删除 ${names.length} 个标签，并移除 ${removed} 个框` : `已删除 ${names.length} 个标签`);
+}
+
+async function mergeSelectedLabels() {
+  pruneSelectedLabels();
+  const names = labels.map((l) => l.name).filter((n) => selectedLabelNames.has(n));
+  if (names.length < 2) { showToast('请至少勾选 2 个标签再合并'); return; }
+  const targetRaw = await studioPrompt(
+    `将合并为同一标签（保留目标色）。\n已选：${names.join('、')}`,
+    names[0],
+    { title: '合并标签', okText: '合并' }
+  );
+  if (targetRaw == null) return;
+  const target = String(targetRaw).trim();
+  if (!target) { showToast('请输入合并后的标签名'); return; }
+  if (labels.some((l) => l.name === target && !selectedLabelNames.has(l.name))) {
+    showToast(`「${target}」已存在且未在勾选中，请先勾选它或换名`);
+    return;
+  }
+  let targetLbl = labels.find((l) => l.name === target);
+  if (!targetLbl) {
+    targetLbl = labels.find((l) => l.name === names[0]);
+    if (!targetLbl) return;
+    targetLbl.name = target;
+  }
+  let renamed = 0;
+  names.forEach((n) => {
+    if (n === target) return;
+    renamed += countBoxesWithLabel(n);
+    renameBoxesLabel(n, target);
+  });
+  const drop = new Set(names.filter((n) => n !== target));
+  labels = labels.filter((l) => l.name === target || !drop.has(l.name));
+  const seen = new Set();
+  labels = labels.filter((l) => {
+    if (!l || seen.has(l.name)) return false;
+    seen.add(l.name);
+    return true;
+  });
+  syncBoxesColorForLabel(target, targetLbl.color);
+  selectedLabelNames.clear();
+  activeLabel = target;
+  renderAll();
+  showToast(renamed ? `已合并为「${target}」，更新 ${renamed} 个框` : `已合并为「${target}」`);
 }
 
 function saveFrameNote(v) { if (frames[currentIndex]) frames[currentIndex].note = v; }
