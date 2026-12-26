@@ -46,6 +46,9 @@ dependencies = [
 train = [
     "ultralytics>=8.0.0",
 ]
+deploy = [
+    "paramiko>=3.4.0",
+]
 cpu = [
     "onnx>=1.15.0",
     "onnxruntime>=1.15.0",

@@ -73,12 +73,74 @@
     .bbox-handle.s  { left: 50%; top: 100%; cursor: ns-resize; }
     .bbox-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
     .bbox-handle.w  { left: 0; top: 50%; cursor: ew-resize; }
-    /* 训练页：高级参数展开时只滚左侧，右侧监控不被顶飞 */
-    #page-train .train-field label { font-size: 11px; margin-bottom: 2px; }
+    /* —— 训练页产品化布局 —— */
+    #page-train .train-hero {
+      background:
+        radial-gradient(120% 80% at 0% 0%, rgba(59,130,246,0.14), transparent 55%),
+        radial-gradient(90% 70% at 100% 0%, rgba(16,185,129,0.08), transparent 50%);
+    }
+    #page-train .train-section-label {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+      text-transform: uppercase; color: #64748b; margin-bottom: 8px;
+    }
+    #page-train .train-section-label::before {
+      content: ""; width: 3px; height: 12px; border-radius: 2px;
+      background: linear-gradient(180deg, #3b82f6, #10b981);
+    }
+    #page-train .train-field label {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: #94a3b8; margin-bottom: 6px;
+    }
+    #page-train .train-field label .train-key {
+      font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #64748b; font-weight: 500; letter-spacing: 0.02em;
+    }
     #page-train .train-field input,
-    #page-train .train-field select { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+    #page-train .train-field select {
+      padding: 0.5rem 0.75rem; font-size: 12.5px;
+      border-radius: 0.625rem;
+      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+    #page-train .train-field input:focus,
+    #page-train .train-field select:focus {
+      outline: none; border-color: #3b82f6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+    }
+    #page-train .train-env-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px; font-size: 11px;
+      border: 1px solid #334155; background: rgba(15, 23, 42, 0.55);
+      color: #cbd5e1; white-space: nowrap;
+    }
+    #page-train .train-env-chip.ok {
+      border-color: rgba(16,185,129,0.35); background: rgba(16,185,129,0.1); color: #6ee7b7;
+    }
+    #page-train .train-env-chip.bad {
+      border-color: rgba(244,63,94,0.35); background: rgba(244,63,94,0.1); color: #fda4af;
+    }
+    #page-train .train-metric {
+      position: relative; overflow: hidden;
+      background: linear-gradient(160deg, rgba(15,23,42,0.9), rgba(17,24,39,0.65));
+    }
+    #page-train .train-metric::after {
+      content: ""; position: absolute; inset: auto -20% -40% auto;
+      width: 72px; height: 72px; border-radius: 999px; opacity: 0.18;
+      background: currentColor; filter: blur(18px); pointer-events: none;
+    }
+    #page-train .train-chart-wrap {
+      background:
+        linear-gradient(180deg, rgba(15,23,42,0.35), transparent 40%),
+        repeating-linear-gradient(
+          0deg, transparent, transparent 27px,
+          rgba(51,65,85,0.35) 27px, rgba(51,65,85,0.35) 28px
+        );
+    }
+    #page-train .train-chart-empty {
+      pointer-events: none;
+    }
     #trainAdvancedPanel > summary {
-      list-style: none; display: flex; align-items: center; gap: 8px;
+      list-style: none; display: flex; align-items: center; gap: 8px; width: 100%;
     }
     #trainAdvancedPanel > summary::-webkit-details-marker { display: none; }
     #trainAdvancedPanel .adv-chevron {
@@ -98,7 +160,6 @@
       transform: rotate(90deg); color: #60a5fa; border-color: #3b82f6;
       background: rgba(59, 130, 246, 0.15);
     }
-    /* 训练页勾选框：深色描边 + 勾选高亮 */
     #page-train input[type="checkbox"] {
       appearance: none; -webkit-appearance: none;
       width: 15px; height: 15px; margin: 0; flex-shrink: 0;
@@ -121,7 +182,6 @@
     #page-train label:has(input[type="checkbox"]) {
       gap: 0.5rem; user-select: none;
     }
-    /* 数字框：去掉系统白底步进器（可键盘/滚轮改值） */
     #page-train input[type="number"] {
       -moz-appearance: textfield;
       appearance: textfield;
@@ -130,6 +190,66 @@
     #page-train input[type="number"]::-webkit-inner-spin-button {
       -webkit-appearance: none;
       margin: 0;
+    }
+    body.light-theme #page-train .train-hero {
+      background:
+        radial-gradient(120% 80% at 0% 0%, rgba(59,130,246,0.1), transparent 55%),
+        radial-gradient(90% 70% at 100% 0%, rgba(16,185,129,0.06), transparent 50%);
+    }
+    body.light-theme #page-train .train-env-chip {
+      background: #f8fafc; border-color: #cbd5e1; color: #334155;
+    }
+    body.light-theme #page-train .train-env-chip.ok {
+      background: #ecfdf5; border-color: #a7f3d0; color: #047857;
+    }
+    body.light-theme #page-train .train-env-chip.bad {
+      background: #fff1f2; border-color: #fecdd3; color: #be123c;
+    }
+    /* 训练页左右可拖拽分栏 */
+    #trainSplit {
+      display: flex; flex-direction: column; gap: 0.75rem;
+      flex: 1; min-height: 0;
+    }
+    @media (min-width: 1024px) {
+      #trainSplit {
+        flex-direction: row; align-items: stretch; gap: 0;
+      }
+      #trainSplitAside {
+        width: var(--train-split-left, 360px);
+        min-width: 280px; max-width: 56%;
+        flex: 0 0 auto;
+      }
+      #trainSplitMain {
+        flex: 1 1 auto; min-width: 320px;
+      }
+      #trainSplitGutter {
+        display: flex; align-items: stretch; justify-content: center;
+        width: 10px; flex: 0 0 10px; cursor: col-resize;
+        touch-action: none; user-select: none;
+        position: relative; z-index: 2;
+      }
+      #trainSplitGutter::before {
+        content: ""; position: absolute; top: 12px; bottom: 12px; left: 50%;
+        width: 2px; transform: translateX(-50%); border-radius: 2px;
+        background: #334155; transition: background 0.15s, width 0.15s, box-shadow 0.15s;
+      }
+      #trainSplitGutter:hover::before,
+      #trainSplitGutter.is-dragging::before {
+        width: 3px; background: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+      }
+      body.train-split-dragging {
+        cursor: col-resize !important;
+        user-select: none !important;
+      }
+      body.train-split-dragging iframe,
+      body.train-split-dragging * {
+        cursor: col-resize !important;
+      }
+    }
+    @media (max-width: 1023px) {
+      #trainSplitGutter { display: none; }
+      #trainSplitAside, #trainSplitMain { width: auto !important; min-width: 0; max-width: none; }
     }
   </style>
 </head>
@@ -203,7 +323,7 @@
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-lg font-semibold">数据集管理</h1>
-        <p class="text-slate-400 mt-0.5">支持本地图片/文件夹导入与批量 AI 预标注</p>
+        <p class="text-slate-400 mt-0.5">支持图片 / 文件夹 / 视频抽帧导入与批量 AI 预标注</p>
       </div>
       <div class="flex items-center gap-2">
         <button onclick="openImportModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition">
@@ -307,7 +427,7 @@
           <div id="imageCanvas" class="relative w-[min(72vw,560px)] h-[min(72vw,560px)] max-w-[560px] max-h-[560px] bg-transparent rounded-xl overflow-hidden cursor-crosshair flex items-center justify-center">
             <div id="canvasEmptyState" class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700/80 bg-[#0B0F17]/80 pointer-events-none">
               <div class="text-slate-300 text-sm font-medium">暂无图像</div>
-              <div class="text-slate-500 text-[11px] text-center px-6 leading-relaxed">请点击右上角「＋ 导入素材」选择图片或文件夹<br/>导入后才会显示画布与样本</div>
+              <div class="text-slate-500 text-[11px] text-center px-6 leading-relaxed">请点击右上角「＋ 导入素材」选择图片、文件夹或视频<br/>视频会先抽帧再进入标注队列</div>
             </div>
             <img id="realCanvasImg" class="hidden w-full h-full object-contain pointer-events-none bg-[#0B0F17]" alt="导入帧" />
             <div id="gridOverlay" class="hidden absolute inset-0 canvas-grid pointer-events-none"></div>
@@ -374,244 +494,305 @@
   </section>
 
   <!-- ================= 页面 3：模型训练 ================= -->
-  <section id="page-train" class="hidden flex-1 flex flex-col overflow-hidden min-h-0 p-4">
-    <div class="max-w-6xl mx-auto w-full flex flex-col flex-1 min-h-0 gap-3">
-      <div class="flex items-center justify-between gap-4 shrink-0">
-        <div class="min-w-0">
-          <h1 class="text-lg font-semibold theme-text-main">端侧轻量化模型训练</h1>
-          <p class="text-slate-400 theme-text-muted mt-0.5 truncate">基于已验收数据集构建端侧检测模型，支持导出量化加速格式</p>
+  <section id="page-train" class="hidden flex-1 flex flex-col overflow-hidden min-h-0 p-3 md:p-4">
+    <div class="w-full flex flex-col flex-1 min-h-0 gap-3">
+
+      <!-- 页头 -->
+      <div class="train-hero theme-panel border border-slate-800/80 rounded-2xl px-5 py-4 shrink-0 flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0 flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-blue-500/25 shrink-0">
+            <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-[17px] font-semibold tracking-tight theme-text-main">端侧轻量化模型训练</h1>
+              <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-300 border border-blue-500/25">YOLO · GPU</span>
+            </div>
+            <p class="text-[12px] text-slate-400 theme-text-muted mt-1 leading-relaxed max-w-xl">
+              绑定质检合格数据集，微调检测权重并导出端侧加速格式
+            </p>
+          </div>
         </div>
-        <button id="trainBtn" onclick="startTraining()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-lg shadow-blue-600/20 transition flex items-center gap-2 shrink-0">
+        <button id="trainBtn" onclick="startTraining()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[13px] font-medium shadow-lg shadow-blue-600/25 transition flex items-center gap-2 shrink-0">
           <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5L8 5.5z"/></svg>
-          启动训练任务
+          启动训练
         </button>
       </div>
 
-      <!-- 训练环境检测：依赖 + GPU；缺失时自动/一键安装 -->
-      <div id="trainGpuBanner" class="theme-panel border rounded-xl px-3 py-2 text-sm border-slate-700 bg-[#111827] shrink-0">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div class="font-medium text-[13px]" id="trainGpuTitle">正在检测训练环境…</div>
-          <div id="trainGpuMeta" class="text-[11px] font-mono text-slate-500 theme-text-muted truncate"></div>
+      <!-- 训练环境：结论优先，技术细节可展开 -->
+      <div id="trainGpuBanner" class="theme-panel border rounded-2xl px-4 py-2.5 text-sm border-slate-800 bg-[#111827]/80 shrink-0">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0" id="trainEnvStatusDot" aria-hidden="true"></span>
+            <div class="font-medium text-[13px] theme-text-main" id="trainGpuTitle">正在检测训练环境…</div>
+          </div>
+          <div id="trainGpuMeta" class="hidden text-[12px] text-slate-400 theme-text-muted truncate"></div>
+          <div id="trainEnvChecks" class="hidden flex flex-wrap gap-1.5 items-center"></div>
           <div class="flex items-center gap-2 shrink-0 ml-auto">
-            <button type="button" id="fixTrainEnvBtn" onclick="fixTrainEnv()" class="hidden text-[11px] px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 hover:bg-amber-500/30">一键修复环境</button>
-            <button type="button" onclick="refreshGpuEnv()" class="text-[11px] text-blue-400 hover:text-blue-300">环境检测</button>
+            <button type="button" id="fixTrainEnvBtn" onclick="fixTrainEnv()" class="hidden text-[11px] px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-200 hover:bg-amber-500/25 transition">一键修复环境</button>
+            <button type="button" id="cancelFixTrainEnvBtn" onclick="cancelFixTrainEnv()" class="hidden text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 text-slate-300 hover:bg-slate-700 transition">取消安装</button>
+            <button type="button" onclick="refreshGpuEnv()" class="text-[11px] px-2.5 py-1 rounded-lg text-blue-300 hover:text-blue-200 hover:bg-blue-500/10 border border-transparent hover:border-blue-500/20 transition">重新检测</button>
           </div>
         </div>
-        <div id="trainGpuDetail" class="text-[11px] text-slate-400 theme-text-muted leading-relaxed mt-0.5">打开本页后检测 ultralytics / PyTorch / NVIDIA CUDA；软件缺失时会自动安装。</div>
-        <div id="trainEnvChecks" class="hidden flex flex-wrap gap-x-3 gap-y-1 text-[11px] mt-1.5 font-mono"></div>
-        <div id="trainFixProgressWrap" class="hidden mt-1.5 space-y-1">
+        <div id="trainGpuDetail" class="text-[12px] text-slate-400 theme-text-muted leading-relaxed mt-1.5">正在检查本机是否可进行 GPU 训练…</div>
+        <details id="trainEnvTechDetails" class="hidden mt-1.5">
+          <summary class="cursor-pointer text-[11px] text-slate-500 hover:text-slate-300 select-none w-fit">查看环境明细</summary>
+          <div id="trainEnvTechBody" class="mt-1.5 flex flex-wrap gap-1.5"></div>
+        </details>
+        <div id="trainFixProgressWrap" class="hidden mt-2 space-y-1.5">
           <div class="flex justify-between text-[11px] gap-2">
             <span id="trainFixProgressLabel" class="text-slate-400 truncate">准备安装…</span>
             <span id="trainFixProgressPct" class="font-mono text-amber-300 shrink-0">0%</span>
           </div>
-          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-            <div id="trainFixProgressBar" class="h-full bg-amber-500 transition-all duration-200" style="width:0%"></div>
+          <div class="w-full h-1.5 bg-slate-800/80 rounded-full overflow-hidden">
+            <div id="trainFixProgressBar" class="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-200" style="width:0%"></div>
           </div>
         </div>
-        <pre id="trainInstallHint" class="hidden mt-1.5 text-[11px] text-amber-200/90 bg-black/30 border border-slate-800 rounded-lg px-2.5 py-2 whitespace-pre-wrap font-mono leading-relaxed"></pre>
-        <div id="trainSlowReason" class="hidden text-[12px] text-amber-300/90 leading-relaxed pt-1 border-t border-slate-800 mt-1"></div>
+        <pre id="trainInstallHint" class="hidden mt-2 text-[11px] text-amber-200/90 bg-black/25 border border-slate-800 rounded-xl px-3 py-2.5 whitespace-pre-wrap font-mono leading-relaxed"></pre>
+        <div id="trainSlowReason" class="hidden text-[12px] text-amber-300/90 leading-relaxed pt-2 border-t border-slate-800/80 mt-2"></div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0">
-        <!-- 左：配置面板（内部滚动，展开高级不撑飞整页） -->
-        <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl flex flex-col min-h-0 overflow-hidden">
-          <div class="font-medium text-sm border-b border-slate-800 px-4 py-2.5 shrink-0">训练配置参数</div>
-          <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
+      <div id="trainSplit" class="flex-1 min-h-0">
+        <!-- 左：配置 -->
+        <aside id="trainSplitAside" class="theme-panel bg-[#111827]/90 border border-slate-800 rounded-2xl flex flex-col min-h-0 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-800/80 shrink-0 flex items-center justify-between gap-2">
+            <div class="font-medium text-[13px] theme-text-main">训练配置</div>
+            <span class="text-[10px] text-slate-500">参数将写入本次任务</span>
+          </div>
+          <div class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-5">
 
-            <div class="space-y-1">
-              <label class="text-slate-400 theme-text-muted">训练数据集</label>
+            <div>
+              <div class="train-section-label">数据集</div>
               <div class="flex gap-2">
-                <div id="trainDatasetPath" class="theme-subpanel flex-1 min-w-0 truncate bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 text-slate-500 font-mono" title="">未选择 · 标注页导出 YOLO 后自动绑定</div>
-                <button type="button" onclick="pickTrainDataset()" class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">浏览…</button>
+                <div id="trainDatasetPath" class="theme-subpanel flex-1 min-w-0 truncate bg-[#0B0F17] border border-slate-700/80 rounded-xl px-3 py-2.5 text-slate-500 font-mono text-[11px]" title="">未选择 · 标注页导出后自动绑定</div>
+                <button type="button" onclick="pickTrainDataset()" class="shrink-0 px-3.5 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-100 transition text-[12px]">浏览</button>
               </div>
-              <div id="trainDatasetMeta" class="text-[11px] text-slate-500 theme-text-muted">标注页「导出 → YOLO 训练工程」会自动填入；也可手动选 data.yaml</div>
-              <label class="flex items-center text-[11px] text-emerald-400/90 cursor-pointer leading-snug">
+              <div id="trainDatasetMeta" class="text-[11px] text-slate-500 theme-text-muted mt-2 leading-relaxed">标注页「导出 → YOLO 训练工程」会自动填入；也可手动选择 data.yaml</div>
+              <label class="flex items-center text-[12px] text-slate-300 cursor-pointer leading-snug mt-3 px-3 py-2 rounded-xl border border-slate-800 bg-[#0B0F17]/50">
                 <input id="trainPassOnly" type="checkbox" checked>
-                <span>仅使用<span class="text-amber-300 font-medium">质检合格</span>的样本参与训练</span>
+                <span>仅使用 <span class="text-amber-300 font-medium">质检合格</span> 样本</span>
               </label>
             </div>
 
-            <div class="train-field space-y-1">
-              <label class="text-slate-400 theme-text-muted block">初始模型 / 权重</label>
-              <select id="trainPretrained" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 text-slate-200">
-                <option value="yolov8n.pt" selected>本地预训练 yolov8n.pt（推荐，断网可用）</option>
-                <option value="yolov10n.pt">yolov10n.pt（无本地文件时可能尝试下载）</option>
-                <option value="weights/yolov10n.pt">weights/yolov10n.pt（约定路径）</option>
-                <option value="yolov10n.yaml">从模型结构开始（随机初始化）</option>
-              </select>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
+            <div>
+              <div class="train-section-label">模型</div>
               <div class="train-field">
-                <label class="text-slate-400 theme-text-muted block">epochs</label>
-                <input id="trainEpochs" type="number" min="1" max="1000" value="2" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-200 font-mono">
-              </div>
-              <div class="train-field">
-                <label class="text-slate-400 theme-text-muted block">batch</label>
-                <input id="trainBatch" type="number" min="1" max="256" value="16" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-200 font-mono">
-              </div>
-              <div class="train-field">
-                <label class="text-slate-400 theme-text-muted block">imgsz</label>
-                <select id="trainImgsz" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-200 font-mono">
-                  <option value="128">128</option>
-                  <option value="320">320</option>
-                  <option value="640" selected>640</option>
-                  <option value="1024">1024</option>
+                <label><span>初始权重</span><span class="train-key">pretrained</span></label>
+                <select id="trainPretrained" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700/80 rounded-xl px-3 text-slate-200">
+                  <option value="yolov8n.pt" selected>yolov8n.pt · 本地预训练（推荐）</option>
+                  <option value="yolov10n.pt">yolov10n.pt · 可能需下载</option>
+                  <option value="weights/yolov10n.pt">weights/yolov10n.pt · 约定路径</option>
+                  <option value="yolov10n.yaml">结构初始化 · 随机权重</option>
                 </select>
               </div>
-              <div class="train-field">
-                <label class="text-slate-400 theme-text-muted block">device</label>
-                <input id="trainDevice" type="text" value="0" readonly title="当前固定单卡 0" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-2 text-slate-400 font-mono cursor-not-allowed">
+            </div>
+
+            <div>
+              <div class="train-section-label">基础超参</div>
+              <div class="grid grid-cols-2 gap-3">
+                <div class="train-field">
+                  <label><span>训练轮次</span><span class="train-key">epochs</span></label>
+                  <input id="trainEpochs" type="number" min="1" max="1000" value="2" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700/80 text-slate-200 font-mono">
+                </div>
+                <div class="train-field">
+                  <label><span>批次大小</span><span class="train-key">batch</span></label>
+                  <input id="trainBatch" type="number" min="1" max="256" value="16" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700/80 text-slate-200 font-mono">
+                </div>
+                <div class="train-field">
+                  <label><span>输入尺寸</span><span class="train-key">imgsz</span></label>
+                  <select id="trainImgsz" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700/80 text-slate-200 font-mono">
+                    <option value="128">128</option>
+                    <option value="320">320</option>
+                    <option value="640" selected>640</option>
+                    <option value="1024">1024</option>
+                  </select>
+                </div>
+                <div class="train-field">
+                  <label><span>训练设备</span><span class="train-key">device</span></label>
+                  <input id="trainDevice" type="text" value="0" readonly title="当前固定单卡 0" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700/80 text-slate-400 font-mono cursor-not-allowed">
+                </div>
               </div>
             </div>
 
-            <details id="trainAdvancedPanel" class="rounded-lg border border-slate-800 bg-[#0B0F17]/overflow-hidden">
-              <summary class="cursor-pointer text-slate-300 text-[12px] select-none px-3 py-2 hover:bg-slate-800/50">
+            <details id="trainAdvancedPanel" class="rounded-xl border border-slate-800 bg-[#0B0F17]/60 overflow-hidden">
+              <summary class="cursor-pointer text-slate-300 text-[12px] select-none px-3.5 py-2.5 hover:bg-slate-800/40">
                 <span class="adv-chevron" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
                 </span>
-                <span>高级参数 · 优化器 / 损失 / 增强</span>
+                <span>高级参数</span>
+                <span class="text-slate-500 text-[11px] ml-auto">优化器 · 损失 · 增强</span>
               </summary>
-              <div class="space-y-2.5 px-3 pb-3 pt-1 border-t border-slate-800">
-                <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-3 px-3.5 pb-3.5 pt-1 border-t border-slate-800">
+                <div class="grid grid-cols-2 gap-2.5">
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">seed</label>
-                    <input id="trainSeed" type="number" min="0" max="2147483647" value="42" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>随机种子</span><span class="train-key">seed</span></label>
+                    <input id="trainSeed" type="number" min="0" max="2147483647" value="42" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block" title="Windows 界面内训练建议 0">workers</label>
-                    <input id="trainWorkers" type="number" min="0" max="32" value="0" title="Windows 界面内训练建议 0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label title="Windows 界面内训练建议 0"><span>数据线程</span><span class="train-key">workers</span></label>
+                    <input id="trainWorkers" type="number" min="0" max="32" value="0" title="Windows 界面内训练建议 0" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                 </div>
 
                 <div class="text-[10px] uppercase tracking-wide text-slate-500 pt-1">优化器 / 学习率</div>
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-2 gap-2.5">
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">optimizer</label>
-                    <select id="trainOptimizer" onchange="syncTrainOptimizerUI()" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200">
+                    <label><span>优化器</span><span class="train-key">optimizer</span></label>
+                    <select id="trainOptimizer" onchange="syncTrainOptimizerUI()" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200">
                       <option value="auto" selected>auto</option>
                       <option value="SGD">SGD</option>
                       <option value="AdamW">AdamW</option>
                     </select>
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">lr0</label>
-                    <input id="trainLr0" type="number" min="0" max="1" step="0.0001" value="0.001" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>初始学习率</span><span class="train-key">lr0</span></label>
+                    <input id="trainLr0" type="number" min="0" max="1" step="0.0001" value="0.001" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">lrf</label>
-                    <input id="trainLrf" type="number" min="0" max="1" step="0.001" value="0.01" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>最终学习率比</span><span class="train-key">lrf</span></label>
+                    <input id="trainLrf" type="number" min="0" max="1" step="0.001" value="0.01" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">momentum</label>
-                    <input id="trainMomentum" type="number" min="0" max="0.999" step="0.001" value="0.937" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>动量</span><span class="train-key">momentum</span></label>
+                    <input id="trainMomentum" type="number" min="0" max="0.999" step="0.001" value="0.937" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">weight_decay</label>
-                    <input id="trainWeightDecay" type="number" min="0" max="1" step="0.0001" value="0.0005" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>权重衰减</span><span class="train-key">weight_decay</span></label>
+                    <input id="trainWeightDecay" type="number" min="0" max="1" step="0.0001" value="0.0005" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">warmup_epochs</label>
-                    <input id="trainWarmupEpochs" type="number" min="0" max="1000" step="0.1" value="3.0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>预热轮次</span><span class="train-key">warmup_epochs</span></label>
+                    <input id="trainWarmupEpochs" type="number" min="0" max="1000" step="0.1" value="3.0" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                 </div>
-                <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-300">
+                <div class="flex flex-wrap gap-x-4 gap-y-2 text-[12px] text-slate-300">
                   <label class="flex items-center cursor-pointer"><input id="trainCosLr" type="checkbox"> cos_lr</label>
                   <label class="flex items-center cursor-pointer"><input id="trainAmp" type="checkbox" checked> amp</label>
                   <label class="flex items-center cursor-pointer"><input id="trainDeterministic" type="checkbox" checked> deterministic</label>
                 </div>
 
                 <div class="text-[10px] uppercase tracking-wide text-slate-500 pt-1">损失权重</div>
-                <div class="grid grid-cols-3 gap-2">
+                <div class="grid grid-cols-3 gap-2.5">
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">box</label>
-                    <input id="trainBox" type="number" min="0.001" step="0.1" value="7.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>Box</span><span class="train-key">box</span></label>
+                    <input id="trainBox" type="number" min="0.001" step="0.1" value="7.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">cls</label>
-                    <input id="trainCls" type="number" min="0.001" step="0.1" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>Cls</span><span class="train-key">cls</span></label>
+                    <input id="trainCls" type="number" min="0.001" step="0.1" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                   <div class="train-field">
-                    <label class="text-slate-400 theme-text-muted block">dfl</label>
-                    <input id="trainDfl" type="number" min="0.001" step="0.1" value="1.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-2 text-slate-200 font-mono">
+                    <label><span>DFL</span><span class="train-key">dfl</span></label>
+                    <input id="trainDfl" type="number" min="0.001" step="0.1" value="1.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                 </div>
 
                 <div class="text-[10px] uppercase tracking-wide text-slate-500 pt-1">数据增强</div>
-                <div class="grid grid-cols-3 gap-2">
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">hsv_h</label><input id="trainHsvH" type="number" min="0" max="1" step="0.001" value="0.015" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">hsv_s</label><input id="trainHsvS" type="number" min="0" max="1" step="0.01" value="0.7" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">hsv_v</label><input id="trainHsvV" type="number" min="0" max="1" step="0.01" value="0.4" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">degrees</label><input id="trainDegrees" type="number" min="0" max="180" step="0.1" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">translate</label><input id="trainTranslate" type="number" min="0" max="1" step="0.01" value="0.1" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">scale</label><input id="trainScale" type="number" min="0" max="1" step="0.01" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">flipud</label><input id="trainFlipud" type="number" min="0" max="1" step="0.01" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">fliplr</label><input id="trainFliplr" type="number" min="0" max="1" step="0.01" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">mosaic</label><input id="trainMosaic" type="number" min="0" max="1" step="0.01" value="1" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
-                  <div class="train-field"><label class="text-slate-400 theme-text-muted block">mixup</label><input id="trainMixup" type="number" min="0" max="1" step="0.01" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono"></div>
+                <div class="grid grid-cols-3 gap-2.5">
+                  <div class="train-field"><label><span>色相</span><span class="train-key">hsv_h</span></label><input id="trainHsvH" type="number" min="0" max="1" step="0.001" value="0.015" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>饱和度</span><span class="train-key">hsv_s</span></label><input id="trainHsvS" type="number" min="0" max="1" step="0.01" value="0.7" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>明度</span><span class="train-key">hsv_v</span></label><input id="trainHsvV" type="number" min="0" max="1" step="0.01" value="0.4" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>旋转</span><span class="train-key">degrees</span></label><input id="trainDegrees" type="number" min="0" max="180" step="0.1" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>平移</span><span class="train-key">translate</span></label><input id="trainTranslate" type="number" min="0" max="1" step="0.01" value="0.1" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>缩放</span><span class="train-key">scale</span></label><input id="trainScale" type="number" min="0" max="1" step="0.01" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>上下翻转</span><span class="train-key">flipud</span></label><input id="trainFlipud" type="number" min="0" max="1" step="0.01" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>左右翻转</span><span class="train-key">fliplr</span></label><input id="trainFliplr" type="number" min="0" max="1" step="0.01" value="0.5" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>马赛克</span><span class="train-key">mosaic</span></label><input id="trainMosaic" type="number" min="0" max="1" step="0.01" value="1" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
+                  <div class="train-field"><label><span>MixUp</span><span class="train-key">mixup</span></label><input id="trainMixup" type="number" min="0" max="1" step="0.01" value="0" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono"></div>
                   <div class="train-field col-span-2">
-                    <label class="text-slate-400 theme-text-muted block">close_mosaic</label>
-                    <input id="trainCloseMosaic" type="number" min="0" max="1000" value="10" class="theme-subpanel w-full bg-[#111827] border border-slate-700 rounded-md px-1.5 text-slate-200 font-mono">
+                    <label><span>关闭马赛克</span><span class="train-key">close_mosaic</span></label>
+                    <input id="trainCloseMosaic" type="number" min="0" max="1000" value="10" class="theme-subpanel w-full bg-[#111827] border border-slate-700/80 text-slate-200 font-mono">
                   </div>
                 </div>
-                <p class="text-[10px] text-slate-500">auto 优化器时不提交 lr0 / momentum；其余字段按默认值提交。</p>
+                <p class="text-[10px] text-slate-500 leading-relaxed">选择 auto 优化器时不提交 lr0 / momentum；其余字段按界面默认值提交。</p>
               </div>
             </details>
           </div>
-        </div>
+        </aside>
 
-        <!-- 右：监控 + 产物（独立高度，始终在视口内） -->
-        <div class="lg:col-span-2 flex flex-col gap-3 min-h-0 overflow-y-auto">
-          <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-3 flex-1 min-h-0 flex flex-col">
-            <div class="flex items-center justify-between shrink-0">
-              <div class="flex items-center gap-2">
-                <span id="trainStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
-                <span id="trainStatusText" class="font-medium">等待开始训练</span>
+        <div id="trainSplitGutter" role="separator" aria-orientation="vertical" aria-label="拖拽调整左右栏宽度" title="拖拽调整宽度"></div>
+        <!-- 右：监控 + 产物 -->
+        <div id="trainSplitMain" class="flex flex-col gap-3 min-h-0 overflow-y-auto">
+          <div class="theme-panel bg-[#111827]/90 border border-slate-800 rounded-2xl p-4 md:p-5 space-y-4 flex-1 min-h-0 flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span id="trainStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0 ring-4 ring-slate-500/15"></span>
+                <div class="min-w-0">
+                  <div class="text-[11px] text-slate-500 uppercase tracking-wide">任务状态</div>
+                  <div id="trainStatusText" class="font-medium text-[13px] theme-text-main truncate">等待开始训练</div>
+                </div>
               </div>
-              <span id="trainEpochText" class="font-mono text-blue-400">Epoch — / —</span>
+              <div class="text-right shrink-0">
+                <div class="text-[11px] text-slate-500">进度</div>
+                <div id="trainEpochText" class="font-mono text-[13px] text-blue-300">Epoch — / —</div>
+              </div>
             </div>
-            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden shrink-0">
-              <div id="trainProgressBar" class="h-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+            <div class="w-full h-1.5 bg-slate-800/80 rounded-full overflow-hidden shrink-0">
+              <div id="trainProgressBar" class="h-full bg-gradient-to-r from-blue-500 via-sky-400 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
             </div>
 
             <div class="grid grid-cols-3 gap-3 shrink-0">
-              <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3">
-                <div class="text-slate-400 theme-text-muted">mAP@0.5</div>
-                <div id="metricMap" class="text-xl font-bold text-emerald-400 font-mono mt-1">—</div>
+              <div class="train-metric theme-subpanel border border-slate-800 rounded-xl p-3.5 text-emerald-400">
+                <div class="text-[11px] text-slate-400 theme-text-muted">mAP@0.5</div>
+                <div id="metricMap" class="text-2xl font-semibold font-mono mt-1.5 tracking-tight">—</div>
               </div>
-              <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3">
-                <div class="text-slate-400 theme-text-muted">Box Loss</div>
-                <div id="metricLoss" class="text-xl font-bold text-blue-400 font-mono mt-1">—</div>
+              <div class="train-metric theme-subpanel border border-slate-800 rounded-xl p-3.5 text-sky-400">
+                <div class="text-[11px] text-slate-400 theme-text-muted">Box Loss</div>
+                <div id="metricLoss" class="text-2xl font-semibold font-mono mt-1.5 tracking-tight">—</div>
               </div>
-              <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3">
-                <div class="text-slate-400 theme-text-muted">召回率</div>
-                <div id="metricRecall" class="text-xl font-bold text-indigo-400 font-mono mt-1">—</div>
+              <div class="train-metric theme-subpanel border border-slate-800 rounded-xl p-3.5 text-indigo-400">
+                <div class="text-[11px] text-slate-400 theme-text-muted">召回率</div>
+                <div id="metricRecall" class="text-2xl font-semibold font-mono mt-1.5 tracking-tight">—</div>
               </div>
             </div>
 
-            <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3 flex-1 min-h-[8rem] flex flex-col">
-              <div class="flex justify-between text-[11px] text-slate-400 theme-text-muted mb-2 shrink-0">
-                <span>训练收敛曲线 (绿: mAP@0.5 · 蓝: Loss)</span>
-                <span id="trainHwInfo" class="font-mono">设备 · 耗时 —</span>
+            <div class="theme-subpanel train-chart-wrap border border-slate-800 rounded-xl p-3.5 flex-1 min-h-[11rem] flex flex-col relative overflow-hidden">
+              <div class="flex flex-wrap justify-between items-center gap-2 text-[11px] text-slate-400 theme-text-muted mb-2 shrink-0 relative z-[1]">
+                <div class="flex items-center gap-3">
+                  <span class="font-medium text-slate-300">收敛曲线</span>
+                  <span class="inline-flex items-center gap-1.5"><i class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></i> mAP@0.5</span>
+                  <span class="inline-flex items-center gap-1.5"><i class="w-2 h-2 rounded-full bg-blue-400 inline-block"></i> Loss</span>
+                </div>
+                <span id="trainHwInfo" class="font-mono text-slate-500">设备 · 耗时 —</span>
               </div>
-              <svg class="w-full flex-1 min-h-[7rem]" viewBox="0 0 500 120" preserveAspectRatio="none">
-                <line x1="0" y1="30" x2="500" y2="30" stroke="#1e293b" stroke-dasharray="4"/>
-                <line x1="0" y1="60" x2="500" y2="60" stroke="#1e293b" stroke-dasharray="4"/>
-                <line x1="0" y1="90" x2="500" y2="90" stroke="#1e293b" stroke-dasharray="4"/>
-                <path id="trainMapCurve" d="" fill="none" stroke="#34d399" stroke-width="2.5"/>
-                <path id="trainLossCurve" d="" fill="none" stroke="#3b82f6" stroke-width="2.5"/>
-              </svg>
+              <div class="relative flex-1 min-h-[8rem]">
+                <div id="trainChartEmpty" class="train-chart-empty absolute inset-0 flex flex-col items-center justify-center text-center px-6 z-[1]">
+                  <div class="w-11 h-11 rounded-2xl border border-slate-700/80 bg-slate-900/50 flex items-center justify-center mb-3">
+                    <svg class="w-5 h-5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6"/>
+                    </svg>
+                  </div>
+                  <div class="text-[13px] text-slate-300 font-medium">启动训练后将实时绘制曲线</div>
+                  <div class="text-[11px] text-slate-500 mt-1 max-w-xs leading-relaxed">左侧确认数据集与超参，点击「启动训练」开始监控</div>
+                </div>
+                <svg class="w-full h-full min-h-[8rem] relative z-0" viewBox="0 0 500 120" preserveAspectRatio="none" aria-hidden="true">
+                  <line x1="0" y1="30" x2="500" y2="30" stroke="#1e293b" stroke-dasharray="4"/>
+                  <line x1="0" y1="60" x2="500" y2="60" stroke="#1e293b" stroke-dasharray="4"/>
+                  <line x1="0" y1="90" x2="500" y2="90" stroke="#1e293b" stroke-dasharray="4"/>
+                  <path id="trainMapCurve" d="" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path id="trainLossCurve" d="" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
             </div>
           </div>
 
-          <div id="trainArtifactCard" class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 opacity-50 shrink-0">
-            <div class="min-w-0">
-              <div id="trainArtifactTitle" class="font-medium">训练产物</div>
-              <div id="trainArtifactMeta" class="text-slate-400 theme-text-muted mt-0.5 font-mono truncate">完成后将写入 userdata/train_runs/</div>
+          <div id="trainArtifactCard" class="theme-panel bg-[#111827]/90 border border-slate-800 rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 opacity-50 shrink-0">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7.5h18M6 7.5V18a1.5 1.5 0 001.5 1.5h9A1.5 1.5 0 0018 18V7.5M9 7.5V6a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 6v1.5"/>
+                </svg>
+              </div>
+              <div class="min-w-0">
+                <div id="trainArtifactTitle" class="font-medium text-[13px] theme-text-main">训练产物</div>
+                <div id="trainArtifactMeta" class="text-[11px] text-slate-400 theme-text-muted mt-0.5 font-mono truncate">完成后写入 userdata/train_runs/</div>
+              </div>
             </div>
             <div class="flex gap-2 shrink-0">
-              <button id="trainOpenDirBtn" type="button" onclick="openTrainArtifactDir()" class="theme-subpanel px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 transition">打开产物目录</button>
-              <button onclick="syncDeployArtifactUI(); switchPage('deploy')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition">前往端侧下发 →</button>
+              <button id="trainOpenDirBtn" type="button" onclick="openTrainArtifactDir()" class="theme-subpanel px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 transition text-[12px]">打开产物目录</button>
+              <button onclick="syncDeployArtifactUI(); switchPage('deploy')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition text-[12px]">前往端侧下发 →</button>
             </div>
           </div>
         </div>
@@ -632,13 +813,13 @@
         </button>
       </div>
 
-      <!-- 与训练页产物衔接（真 SSH / RKNN 转换仍后置） -->
+      <!-- 与训练页产物衔接（SSH 真下发；RKNN 转换仍后置） -->
       <div id="deployArtifactBanner" class="theme-panel border border-slate-700 bg-[#111827] rounded-xl px-4 py-3 text-sm space-y-1">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div id="deployArtifactTitle" class="font-medium text-slate-300">待下发模型：尚未绑定训练产物</div>
           <button type="button" onclick="switchPage('train')" class="text-[11px] text-blue-400 hover:text-blue-300 shrink-0">去训练页 →</button>
         </div>
-        <div id="deployArtifactDetail" class="text-[12px] text-slate-500 theme-text-muted font-mono leading-relaxed">完成训练后，此处自动带入 best.pt / ONNX 路径。</div>
+        <div id="deployArtifactDetail" class="text-[12px] text-slate-500 theme-text-muted font-mono leading-relaxed">完成训练后自动带入 best.pt / ONNX；一键下发经 SSH/SFTP 推送到设备目录。</div>
       </div>
 
       <div id="deployProgressCard" class="theme-panel hidden bg-[#111827] border border-blue-500/40 rounded-xl p-4 space-y-2">
@@ -651,14 +832,19 @@
         </div>
       </div>
 
-      <div id="devicesGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-sm font-medium text-slate-300">端侧设备（SSH）</div>
+        <div class="flex gap-2">
+          <button type="button" onclick="saveDevices()" class="text-[11px] px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700">保存设备</button>
+          <button type="button" onclick="openAddDeviceModal()" class="text-[11px] px-2.5 py-1 rounded-md bg-blue-600/20 border border-blue-500/40 text-blue-300 hover:bg-blue-600/30">＋ 添加设备</button>
+        </div>
+      </div>
+      <div id="devicesGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
 
       <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4">
-        <div class="font-medium mb-2">端侧推理与告警回传日志</div>
+        <div class="font-medium mb-2">下发与连接日志</div>
         <div id="edgeLogs" class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg p-3 font-mono text-[11px] text-slate-400 space-y-1 h-40 overflow-y-auto">
-          <div><span class="text-slate-500">[14:08:12]</span> <span class="text-emerald-400">[camGW-RK3588-01]</span> 检测到目标 <span class="text-indigo-400">uav</span> (conf=0.91) · 耗时 18ms</div>
-          <div><span class="text-slate-500">[14:09:05]</span> <span class="text-emerald-400">[camGW-OrinNX-02]</span> 触发难例回流采样，已自动上传至数据集 20261217_camGW_Dec_vi</div>
-          <div><span class="text-slate-500">[14:10:00]</span> <span class="text-blue-400">[系统]</span> 端侧心跳检测正常，2 台边缘网关在线待命</div>
+          <div><span class="text-slate-500">[系统]</span> 添加设备并填写 SSH 后，可「测试连接」或「一键下发」。</div>
         </div>
       </div>
     </div>
@@ -672,14 +858,18 @@
         <button onclick="closeModal('importModal')" class="text-slate-400 hover:text-white">✕</button>
       </div>
       <div class="p-5 space-y-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button onclick="studioImportImages()" class="theme-subpanel p-3.5 rounded-xl bg-[#0B0F17] border border-slate-700 hover:border-blue-500 flex flex-col items-center gap-1.5 transition">
             <div class="text-2xl">🖼️</div><div class="font-medium">选择图片</div><div class="text-[10px] text-slate-400">JPG / PNG</div>
           </button>
           <button onclick="studioImportFolder()" class="theme-subpanel p-3.5 rounded-xl bg-[#0B0F17] border border-slate-700 hover:border-emerald-500 flex flex-col items-center gap-1.5 transition">
             <div class="text-2xl">📁</div><div class="font-medium">本地文件夹</div><div class="text-[10px] text-slate-400">整目录导入</div>
           </button>
+          <button onclick="studioImportVideo()" class="theme-subpanel p-3.5 rounded-xl bg-[#0B0F17] border border-slate-700 hover:border-violet-500 flex flex-col items-center gap-1.5 transition">
+            <div class="text-2xl">🎬</div><div class="font-medium">导入视频</div><div class="text-[10px] text-slate-400">抽帧后标注</div>
+          </button>
         </div>
+        <div class="text-[10px] text-slate-500 leading-relaxed">视频将按设定间隔抽成 JPEG（默认约 2 帧/秒），保存到 <span class="font-mono text-slate-400">userdata/video_frames/</span> 再进入标注队列。</div>
 
         <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-xl p-3 flex items-center justify-between">
           <span>导入队列模式</span>
@@ -753,12 +943,41 @@
     </div>
   </div>
 
-  <!-- 添加设备 / 实时流 / 快捷键弹窗 -->
+  <!-- 添加/编辑设备 / 实时流 / 快捷键弹窗 -->
   <div id="addDeviceModal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
     <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl p-5 space-y-3">
-      <div class="flex justify-between font-semibold text-sm"><span>接入端侧网关</span><button onclick="closeModal('addDeviceModal')">✕</button></div>
-      <input id="newDevName" type="text" value="camGW-Ascend310-04" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
-      <button onclick="confirmAddDevice()" class="w-full py-2 rounded-lg bg-blue-600 text-white font-medium">添加设备</button>
+      <div class="flex justify-between font-semibold text-sm"><span id="deviceModalTitle">接入端侧网关（SSH）</span><button onclick="closeModal('addDeviceModal')">✕</button></div>
+      <input type="hidden" id="editDeviceId" value="">
+      <div class="space-y-1">
+        <label class="text-[11px] text-slate-400">名称</label>
+        <input id="newDevName" type="text" placeholder="camGW-RK3588-01" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div class="col-span-2 space-y-1">
+          <label class="text-[11px] text-slate-400">主机 IP / 域名</label>
+          <input id="newDevHost" type="text" placeholder="192.168.10.101" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-400">端口</label>
+          <input id="newDevPort" type="number" value="22" min="1" max="65535" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-400">用户名</label>
+          <input id="newDevUser" type="text" value="root" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-400">密码（本地保存）</label>
+          <input id="newDevPass" type="password" placeholder="可选，亦可用本机密钥" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
+        </div>
+      </div>
+      <div class="space-y-1">
+        <label class="text-[11px] text-slate-400">远端目录</label>
+        <input id="newDevRemote" type="text" value="/userdata/models" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-1.5 font-mono">
+      </div>
+      <div class="text-[10px] text-slate-500 leading-relaxed">一期通过 SFTP 推送 best.pt / ONNX；RKNN 转换后续接入。需安装：<span class="font-mono text-slate-400">uv pip install -e ".[deploy]"</span></div>
+      <button onclick="confirmAddDevice()" class="w-full py-2 rounded-lg bg-blue-600 text-white font-medium">保存设备</button>
     </div>
   </div>
 
@@ -798,7 +1017,7 @@
 
   <footer class="theme-subpanel h-6 bg-[#0F1623] border-t border-slate-800 px-4 flex items-center justify-between text-[11px] text-slate-400 shrink-0">
     <div class="flex items-center gap-4"><span class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>RKNN-Edge-Det v2.1</span><span id="currentFilePath" class="truncate max-w-md text-slate-500">未导入样本</span></div>
-    <div class="hidden sm:flex items-center gap-3"><span>R:画框</span><span>P:多边形</span><span>L:折线</span><span>M:AI预标</span><span>C:复制上帧</span><span>Space:播放</span><span>A/D:切帧</span></div>
+    <div id="annotateFooterHints" class="hidden"><span>R:画框</span><span>P:多边形</span><span>L:折线</span><span>M:AI预标</span><span>C:复制上帧</span><span>Space:播放</span><span>A/D:切帧</span></div>
   </footer>
 
   <div id="toast" class="hidden fixed bottom-10 left-1/2 -translate-x-1/2 bg-slate-800 border border-blue-500/40 text-white px-4 py-2 rounded-lg shadow-2xl z-50 text-xs"></div>
@@ -832,24 +1051,9 @@
     let activeLabel = '';
     let frames = [];
 
-    let devices = [
-      {
-        name: 'camGW-RK3588-01', model: 'uav-det-v2.0.rknn', prevModel: 'uav-det-v1.8.rknn',
-        latency: '18.4 ms / 帧 (54 FPS)', loadLabel: 'NPU 负载 / 温度', loadValue: '62% · 46°C',
-        online: true, selected: true, ip: '192.168.10.101'
-      },
-      {
-        name: 'camGW-OrinNX-02', model: 'uav-det-v2.0.engine', prevModel: 'uav-det-v1.8.engine',
-        latency: '11.2 ms / 帧 (89 FPS)', loadLabel: 'GPU 负载 / 温度', loadValue: '41% · 49°C',
-        online: true, selected: true, ip: '192.168.10.102'
-      },
-      {
-        name: 'camGW-IPC-03', model: 'uav-det-v1.8.rknn', prevModel: 'uav-det-v1.5.rknn',
-        latency: '', loadLabel: '', loadValue: '', lastHeartbeat: '2 小时前',
-        online: false, selected: false, ip: '192.168.10.108'
-      }
-    ];
-    let _deployTimer = null;
+    let devices = [];
+    let _deployBusy = false;
+    let _probeDeviceId = null;
 
     let currentIndex = 0, selectedBoxId = null, currentTool = 'draw', hideAllBoxes = false, zoomLevel = 1;
     let currentFilter = 'all', dockSide = 'left', historyStack = [], playTimer = null;
@@ -876,6 +1080,15 @@
       closeModal('importModal');
       studioBridge('studio://import-folder');
     }
+    function studioImportVideo() {
+      const mode = document.getElementById('importMode')?.value || 'replace';
+      closeModal('importModal');
+      if (location.protocol !== 'file:') {
+        showToast('请在桌面壳中导入视频并抽帧');
+        return;
+      }
+      studioBridge('studio://import-video?mode=' + encodeURIComponent(mode));
+    }
     function openExportModal() { document.getElementById('exportModal').classList.remove('hidden'); }
     function openAIModal() {
       document.getElementById('aiModal').classList.remove('hidden');
@@ -883,7 +1096,6 @@
       if (st) st.textContent = '正在拉取 AnyLabeling 模型列表…';
       studioBridge('studio://ai-models');
     }
-    function openAddDeviceModal() { document.getElementById('addDeviceModal').classList.remove('hidden'); }
     function openShortcutModal() { document.getElementById('shortcutModal').classList.remove('hidden'); }
     function toggleTheme() {
       document.body.classList.toggle('light-theme');
@@ -905,7 +1117,7 @@
       const total = Number((info && info.total) || 0);
       const modal = document.getElementById('importProgressModal');
       const dot = document.getElementById('importProgressDot');
-      document.getElementById('importProgressTitle').textContent = '正在导入素材';
+      document.getElementById('importProgressTitle').textContent = '正在导入 / 抽帧';
       document.getElementById('importProgressCount').textContent = `0 / ${total}`;
       document.getElementById('importProgressBar').style.width = '0%';
       document.getElementById('importProgressPct').textContent = '0%';
@@ -966,9 +1178,15 @@
       const name = info.name || '';
       const phase = info.phase || 'image';
       const labeled = Number(info.labeled) || 0;
-      let detail = phase === 'json' ? `读取标注 · ${name}` : `加载图像 · ${name}`;
-      if (labeled > 0) detail += ` · 已标注 ${labeled}`;
+      let detail;
+      if (info.message) detail = info.message;
+      else if (phase === 'video') detail = `视频抽帧 · ${name}` + (labeled ? ` · 已存 ${labeled} 张` : '');
+      else if (phase === 'json') detail = `读取标注 · ${name}`;
+      else detail = `加载图像 · ${name}`;
+      if (!info.message && labeled > 0 && phase !== 'video') detail += ` · 已标注 ${labeled}`;
       const detailEl = document.getElementById('importProgressDetail');
+      const titleEl = document.getElementById('importProgressTitle');
+      if (phase === 'video' && titleEl) titleEl.textContent = '正在视频抽帧';
       if (detailEl.textContent !== detail) detailEl.textContent = detail || '处理中…';
     }
 
@@ -987,11 +1205,21 @@
           ? 'px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium shadow-sm transition cursor-pointer whitespace-nowrap'
           : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap flex items-center gap-1';
       });
+      // 底栏快捷键仅标注页有意义（须去掉 sm:flex，否则仍会显示）
+      const hintEl = document.getElementById('annotateFooterHints');
+      if (hintEl) {
+        hintEl.className = pageId === 'annotate'
+          ? 'hidden sm:flex items-center gap-3'
+          : 'hidden';
+      }
       if (skipRender) return;
       if (pageId === 'dataset') renderDatasetGrid();
       if (pageId === 'annotate') { renderThumbs(); renderAll(); }
-      if (pageId === 'train') refreshGpuEnv();
-      if (pageId === 'deploy') { syncDeployArtifactUI(); renderDevices(); }
+      if (pageId === 'train') {
+        initTrainSplit();
+        refreshGpuEnv();
+      }
+      if (pageId === 'deploy') { syncDeployArtifactUI(); loadDevicesFromShell(); renderDevices(); }
     }
 
     // 壳导入图片/文件夹后回写到本页队列并进入标注页（附带同名 JSON 标注）
@@ -2068,12 +2296,94 @@
     // 真训练曲线点：{ epoch, map50, box_loss }
     let trainCurvePts = [];
 
+    const _TRAIN_SPLIT_KEY = 'edgeai.trainSplitLeftPx';
+    const _TRAIN_SPLIT_DEFAULT = 360;
+    let _trainSplitBound = false;
+
+    function _trainSplitApply(px) {
+      const split = document.getElementById('trainSplit');
+      if (!split) return;
+      const n = Math.round(Number(px) || _TRAIN_SPLIT_DEFAULT);
+      split.style.setProperty('--train-split-left', `${n}px`);
+    }
+
+    function _trainSplitLoad() {
+      try {
+        const raw = localStorage.getItem(_TRAIN_SPLIT_KEY);
+        const n = raw != null ? parseInt(raw, 10) : _TRAIN_SPLIT_DEFAULT;
+        _trainSplitApply(Number.isFinite(n) ? n : _TRAIN_SPLIT_DEFAULT);
+      } catch (_) {
+        _trainSplitApply(_TRAIN_SPLIT_DEFAULT);
+      }
+    }
+
+    function _trainSplitSave(px) {
+      try { localStorage.setItem(_TRAIN_SPLIT_KEY, String(Math.round(px))); } catch (_) { /* ignore */ }
+    }
+
+    function initTrainSplit() {
+      const split = document.getElementById('trainSplit');
+      const gutter = document.getElementById('trainSplitGutter');
+      const aside = document.getElementById('trainSplitAside');
+      if (!split || !gutter || !aside || _trainSplitBound) return;
+      _trainSplitBound = true;
+      _trainSplitLoad();
+
+      let dragging = false;
+      let startX = 0;
+      let startW = 0;
+
+      const onMove = (clientX) => {
+        if (!dragging) return;
+        const rect = split.getBoundingClientRect();
+        const gutterW = gutter.getBoundingClientRect().width || 10;
+        const minL = 280;
+        const minR = 320;
+        const maxL = Math.max(minL, rect.width - gutterW - minR);
+        const next = Math.min(maxL, Math.max(minL, startW + (clientX - startX)));
+        _trainSplitApply(next);
+      };
+
+      const stop = () => {
+        if (!dragging) return;
+        dragging = false;
+        gutter.classList.remove('is-dragging');
+        document.body.classList.remove('train-split-dragging');
+        const w = aside.getBoundingClientRect().width;
+        if (w > 0) _trainSplitSave(w);
+      };
+
+      gutter.addEventListener('pointerdown', (e) => {
+        if (window.matchMedia && !window.matchMedia('(min-width: 1024px)').matches) return;
+        e.preventDefault();
+        dragging = true;
+        startX = e.clientX;
+        startW = aside.getBoundingClientRect().width;
+        gutter.classList.add('is-dragging');
+        document.body.classList.add('train-split-dragging');
+        try { gutter.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      });
+      gutter.addEventListener('pointermove', (e) => onMove(e.clientX));
+      gutter.addEventListener('pointerup', stop);
+      gutter.addEventListener('pointercancel', stop);
+      gutter.addEventListener('dblclick', () => {
+        _trainSplitApply(_TRAIN_SPLIT_DEFAULT);
+        _trainSplitSave(_TRAIN_SPLIT_DEFAULT);
+      });
+    }
+
+    function _setTrainChartEmpty(show) {
+      const empty = document.getElementById('trainChartEmpty');
+      if (empty) empty.classList.toggle('hidden', !show);
+    }
+
     function resetTrainCurve() {
       trainCurvePts = [];
       const mapEl = document.getElementById('trainMapCurve');
       const lossEl = document.getElementById('trainLossCurve');
       if (mapEl) mapEl.setAttribute('d', '');
       if (lossEl) lossEl.setAttribute('d', '');
+      _setTrainChartEmpty(true);
     }
 
     function _normMap(v) {
@@ -2121,6 +2431,7 @@
       if (lossPts.length === 1) lossPts.push({ x: Math.min(W, lossPts[0].x + 8), y: lossPts[0].y });
       document.getElementById('trainMapCurve').setAttribute('d', _pointsToPath(mapPts));
       document.getElementById('trainLossCurve').setAttribute('d', _pointsToPath(lossPts));
+      _setTrainChartEmpty(!(mapPts.length || lossPts.length));
     }
 
     function _upsertTrainCurve(info) {
@@ -2142,6 +2453,68 @@
     }
 
     let _fixTrainEnvBusy = false;
+    let _fixTrainEnvWatchdog = null;
+    let _fixTrainEnvLastProgressAt = 0;
+    const _FIX_ENV_STALL_UI_MS = 50000;
+    const _FIX_ENV_STALL_HINT =
+      '进度长时间无更新：可点「取消安装」后重试；或关闭应用，在项目目录手动执行：\n'
+      + '  .venv\\Scripts\\python.exe -m pip install torch torchvision '
+      + '--index-url https://download.pytorch.org/whl/cu128 --default-timeout 1000';
+
+    function _clearFixTrainEnvWatchdog() {
+      if (_fixTrainEnvWatchdog) {
+        clearInterval(_fixTrainEnvWatchdog);
+        _fixTrainEnvWatchdog = null;
+      }
+    }
+
+    function _setTrainEnvHint(text, { show = true } = {}) {
+      const hintEl = document.getElementById('trainInstallHint');
+      if (!hintEl) return;
+      const t = (text || '').trim();
+      if (show && t) {
+        hintEl.classList.remove('hidden');
+        hintEl.textContent = t;
+      } else {
+        hintEl.classList.add('hidden');
+        hintEl.textContent = '';
+      }
+    }
+
+    function _setTrainEnvSlow(text, { show = true } = {}) {
+      const slow = document.getElementById('trainSlowReason');
+      if (!slow) return;
+      const t = (text || '').trim();
+      if (show && t) {
+        slow.classList.remove('hidden');
+        slow.textContent = t;
+      } else {
+        slow.classList.add('hidden');
+        slow.textContent = '';
+      }
+    }
+
+    function _armFixTrainEnvWatchdog() {
+      _clearFixTrainEnvWatchdog();
+      _fixTrainEnvLastProgressAt = Date.now();
+      _fixTrainEnvWatchdog = setInterval(() => {
+        if (!_fixTrainEnvBusy) {
+          _clearFixTrainEnvWatchdog();
+          return;
+        }
+        const silent = Date.now() - _fixTrainEnvLastProgressAt;
+        if (silent < _FIX_ENV_STALL_UI_MS) return;
+        const secs = Math.floor(silent / 1000);
+        _setTrainEnvSlow(
+          `安装似乎卡住（已 ${secs}s 未收到进度）。可「取消安装」后重试，或按下方命令手动安装。`
+        );
+        _setTrainEnvHint(_FIX_ENV_STALL_HINT);
+        const label = document.getElementById('trainFixProgressLabel');
+        if (label && !String(label.textContent || '').includes('卡住')) {
+          label.textContent = `${label.textContent || '安装中'}（界面无新进度）`;
+        }
+      }, 5000);
+    }
 
     function refreshGpuEnv() {
       if (location.protocol === 'file:') {
@@ -2161,15 +2534,30 @@
       studioBridge('studio://fix-train-env');
     }
 
+    function cancelFixTrainEnv() {
+      if (!_fixTrainEnvBusy) return;
+      if (location.protocol !== 'file:') return;
+      studioBridge('studio://cancel-fix-train-env');
+      showToast('已请求取消安装…');
+    }
+
     function onFixTrainEnvProgress(info) {
       _fixTrainEnvBusy = !!(info && info.busy !== false);
+      _fixTrainEnvLastProgressAt = Date.now();
+      if (_fixTrainEnvBusy) _armFixTrainEnvWatchdog();
+      else _clearFixTrainEnvWatchdog();
       const wrap = document.getElementById('trainFixProgressWrap');
       const label = document.getElementById('trainFixProgressLabel');
       const pctEl = document.getElementById('trainFixProgressPct');
       const bar = document.getElementById('trainFixProgressBar');
       const fixBtn = document.getElementById('fixTrainEnvBtn');
+      const cancelBtn = document.getElementById('cancelFixTrainEnvBtn');
       if (wrap) wrap.classList.remove('hidden');
-      if (label) label.textContent = (info && info.message) || '安装中…';
+      if (label) {
+        label.textContent = (info && info.message) || '安装中…';
+        label.classList.toggle('text-amber-300', !!(info && info.stalled));
+        label.classList.toggle('text-slate-400', !(info && info.stalled));
+      }
       const pct = Number(info && info.percent);
       if (pctEl) pctEl.textContent = (Number.isFinite(pct) && pct >= 0) ? `${Math.min(100, pct)}%` : '…';
       if (bar && Number.isFinite(pct) && pct >= 0) bar.style.width = `${Math.min(100, pct)}%`;
@@ -2179,29 +2567,92 @@
         fixBtn.classList.add('opacity-60', 'cursor-not-allowed');
         fixBtn.textContent = '正在安装…';
       }
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+      if (info && info.stalled) {
+        _setTrainEnvSlow('下载/安装进度长时间无更新，可取消后重试，或按下方命令手动安装。');
+        _setTrainEnvHint((info.hint || '').trim() || _FIX_ENV_STALL_HINT);
+      } else if (info && (info.hint || '').trim()) {
+        _setTrainEnvHint(String(info.hint).trim());
+      } else if (!(info && info.stalled)) {
+        // 正常推进时收起卡住提示，避免干扰
+        const slow = document.getElementById('trainSlowReason');
+        if (slow && /卡住|无新进度|长时间无更新/.test(slow.textContent || '')) {
+          _setTrainEnvSlow('', { show: false });
+        }
+      }
       if (info && info.auto) showToast('检测到训练组件缺失，开始自动安装…');
     }
 
     function onFixTrainEnvResult(info) {
       _fixTrainEnvBusy = false;
+      _clearFixTrainEnvWatchdog();
       const wrap = document.getElementById('trainFixProgressWrap');
       const fixBtn = document.getElementById('fixTrainEnvBtn');
+      const cancelBtn = document.getElementById('cancelFixTrainEnvBtn');
       const bar = document.getElementById('trainFixProgressBar');
       const pctEl = document.getElementById('trainFixProgressPct');
-      if (bar) bar.style.width = '100%';
-      if (pctEl) pctEl.textContent = '100%';
+      const label = document.getElementById('trainFixProgressLabel');
+      const ok = !!(info && info.ok);
+      const cancelled = !!(info && info.cancelled);
+      if (bar) bar.style.width = cancelled ? bar.style.width : '100%';
+      if (pctEl && !cancelled) pctEl.textContent = '100%';
+      if (label) {
+        label.classList.remove('text-amber-300');
+        label.classList.add('text-slate-400');
+        label.textContent = ok
+          ? ((info && info.message) || '安装完成')
+          : (cancelled ? '已取消安装' : ((info && info.message) || '安装失败'));
+      }
       if (fixBtn) {
         fixBtn.disabled = false;
         fixBtn.classList.remove('opacity-60', 'cursor-not-allowed');
         fixBtn.textContent = '一键修复环境';
+        fixBtn.classList.remove('hidden');
       }
-      const msg = (info && info.message) || (info && info.ok ? '安装完成' : '安装失败');
+      if (cancelBtn) cancelBtn.classList.add('hidden');
+      const msg = (info && info.message) || (ok ? '安装完成' : '安装失败');
       showToast(msg);
-      if (info && info.need_restart && info.ok) {
+      if (ok && info && info.need_restart) {
         showToast('建议重启应用后再开训，以使新模块完全生效');
+        _setTrainEnvSlow('安装完成：建议重启应用后再开训。');
+        _setTrainEnvHint('', { show: false });
+      } else if (cancelled) {
+        _setTrainEnvSlow('已取消安装，可稍后点「一键修复环境」重试。');
+        _setTrainEnvHint(_FIX_ENV_STALL_HINT);
+      } else if (!ok) {
+        _setTrainEnvSlow('自动安装失败：可点「一键修复环境」重试，或按下方命令手动安装。');
+        _setTrainEnvHint(
+          `${msg}\n\n手动安装示例：\n`
+          + '  .venv\\Scripts\\python.exe -m pip install torch torchvision '
+          + '--index-url https://download.pytorch.org/whl/cu128 --default-timeout 1000'
+        );
+
+      } else {
+        _setTrainEnvSlow('', { show: false });
+        _setTrainEnvHint('', { show: false });
       }
-      // 保留进度条片刻，方便看到完成
-      setTimeout(() => { if (wrap && !_fixTrainEnvBusy) wrap.classList.add('hidden'); }, 2500);
+      // 成功才收起进度条；失败/取消保留，方便对照提示重试
+      if (ok) {
+        setTimeout(() => { if (wrap && !_fixTrainEnvBusy) wrap.classList.add('hidden'); }, 2500);
+      }
+    }
+
+    const _TRAIN_CHECK_LABELS = {
+      ultralytics: '训练组件',
+      torch: '计算库',
+      torch_cuda: 'GPU 加速库',
+      nvidia_driver: '显卡驱动',
+      gpu_cuda: '显卡可用',
+    };
+
+    function _trainCheckLabel(c) {
+      return _TRAIN_CHECK_LABELS[c && c.id] || c.label || c.id || '组件';
+    }
+
+    function _renderTrainEnvChip(c) {
+      const tip = String((c && (c.tip || c.detail)) || '').replace(/"/g, '&quot;');
+      const ok = !!(c && c.ok);
+      return `<span class="train-env-chip ${ok ? 'ok' : 'bad'}" title="${tip}">${ok ? '✓' : '✗'} ${_trainCheckLabel(c)}</span>`;
     }
 
     function onGpuEnv(info) {
@@ -2215,31 +2666,86 @@
       const checksEl = document.getElementById('trainEnvChecks');
       const hintEl = document.getElementById('trainInstallHint');
       const fixBtn = document.getElementById('fixTrainEnvBtn');
-      title.textContent = info.title || '训练环境';
-      detail.textContent = info.detail || '';
-      meta.textContent = [
-        `训练设备：${info.train_device || '—'}`,
-        `驱动：${info.driver_version || '—'}`,
-        `算力：${info.compute_capability || '—'}`,
-        info.torch_cuda ? `Torch：${info.torch_cuda}` : ''
-      ].filter(Boolean).join(' · ');
-
+      const envDot = document.getElementById('trainEnvStatusDot');
+      const techWrap = document.getElementById('trainEnvTechDetails');
+      const techBody = document.getElementById('trainEnvTechBody');
       const checks = Array.isArray(info.checks) ? info.checks : [];
+      const gpuName = (info.gpu_name || info.train_device || '').trim();
+
+      // 标题偏产品话：就绪只说「就绪」，失败说清能否开训
+      if (info.status === 'ok') {
+        title.textContent = '训练环境就绪';
+        detail.textContent = '本机可进行 GPU 训练，可直接启动任务';
+      } else if (info.status === 'warn') {
+        title.textContent = info.title || '环境可用，但有注意项';
+        detail.textContent = info.detail || '仍可尝试训练，建议先确认显卡与驱动。';
+      } else {
+        title.textContent = info.title || '训练环境未就绪';
+        detail.textContent = info.detail || '当前无法 GPU 训练，请先修复环境。';
+      }
+
+      // 主行：就绪展示显卡名；异常只展示缺失项，避免术语墙
+      if (meta) {
+        if ((info.status === 'ok' || info.status === 'warn') && gpuName
+            && !/不可用|CPU/.test(gpuName)) {
+          meta.textContent = gpuName;
+          meta.classList.remove('hidden');
+        } else {
+          meta.textContent = '';
+          meta.classList.add('hidden');
+        }
+      }
       if (checksEl) {
-        if (!checks.length) {
+        if (info.status === 'ok' || info.status === 'warn') {
           checksEl.classList.add('hidden');
           checksEl.innerHTML = '';
         } else {
-          checksEl.classList.remove('hidden');
-          checksEl.innerHTML = checks.map(c => {
-            const ok = !!c.ok;
-            const color = ok ? 'text-emerald-400' : 'text-rose-400';
-            const mark = ok ? '✓' : '✗';
-            const tip = (c.detail || '').replace(/"/g, '&quot;');
-            return `<span class="${color}" title="${tip}">${mark} ${c.label || c.id}</span>`;
-          }).join('');
+          const bad = checks.filter(c => !c.ok);
+          if (!bad.length) {
+            checksEl.classList.add('hidden');
+            checksEl.innerHTML = '';
+          } else {
+            checksEl.classList.remove('hidden');
+            checksEl.innerHTML = bad.map(c => _renderTrainEnvChip({
+              ...c,
+              tip: c.detail || '',
+            })).join('');
+          }
         }
       }
+      // 技术明细折叠：驱动 / 算力 / Torch 版本等
+      if (techWrap && techBody) {
+        const techChips = [
+          ...checks.map(c => ({
+            ok: !!c.ok,
+            id: c.id,
+            label: c.label,
+            tip: `${_trainCheckLabel(c)}：${c.detail || (c.ok ? '正常' : '缺失')}`,
+          })),
+          info.driver_version && info.driver_version !== '未知'
+            ? { ok: true, label: `驱动 ${info.driver_version}`, tip: 'NVIDIA 驱动版本' }
+            : null,
+          info.compute_capability && info.compute_capability !== '—'
+            ? { ok: true, label: `算力 ${info.compute_capability}`, tip: 'GPU Compute Capability' }
+            : null,
+          info.torch_cuda
+            ? { ok: true, label: String(info.torch_cuda), tip: 'PyTorch / CUDA 运行时' }
+            : null,
+        ].filter(Boolean);
+        if (techChips.length) {
+          techWrap.classList.remove('hidden');
+          techBody.innerHTML = techChips.map(c => {
+            const tip = String(c.tip || '').replace(/"/g, '&quot;');
+            const ok = c.ok !== false;
+            const label = c.id ? _trainCheckLabel(c) : c.label;
+            return `<span class="train-env-chip ${ok ? 'ok' : 'bad'}" title="${tip}">${ok ? '✓' : '✗'} ${label}</span>`;
+          }).join('');
+        } else {
+          techWrap.classList.add('hidden');
+          techBody.innerHTML = '';
+        }
+      }
+
       const softMissing = checks.some(c => !c.ok && ['ultralytics', 'torch', 'torch_cuda'].includes(c.id));
       if (fixBtn) {
         if (info.status === 'unsupported' && softMissing && !_fixTrainEnvBusy) {
@@ -2248,36 +2754,44 @@
           fixBtn.classList.add('hidden');
         }
       }
-      if (hintEl) {
+      if (hintEl && !_fixTrainEnvBusy) {
         const hint = (info.install_hint || '').trim();
-        if (hint && info.status === 'unsupported' && !_fixTrainEnvBusy) {
+        if (hint && info.status === 'unsupported') {
           hintEl.classList.remove('hidden');
-          hintEl.textContent = hint + '\n\n也可点右上角「一键修复环境」，程序将自动安装。';
-        } else if (_fixTrainEnvBusy) {
-          hintEl.classList.add('hidden');
-        } else {
-          hintEl.classList.add('hidden');
-          hintEl.textContent = '';
+          hintEl.textContent = hint + '\n\n也可点「一键修复环境」自动安装。';
+        } else if (!(hintEl.textContent || '').includes('自动安装失败')) {
+          if (!hint || info.status !== 'unsupported') {
+            hintEl.classList.add('hidden');
+            hintEl.textContent = '';
+          }
         }
       }
 
       banner.classList.remove('border-emerald-500/40', 'border-amber-500/40', 'border-rose-500/40', 'bg-emerald-500/5', 'bg-amber-500/5', 'bg-rose-500/5');
+      if (envDot) envDot.className = 'w-1.5 h-1.5 rounded-full shrink-0';
       if (info.status === 'ok') {
         banner.classList.add('border-emerald-500/40', 'bg-emerald-500/5');
-        slow.classList.add('hidden');
-        slow.textContent = '';
+        if (envDot) envDot.classList.add('bg-emerald-400');
+        if (!_fixTrainEnvBusy) {
+          slow.classList.add('hidden');
+          slow.textContent = '';
+        }
       } else if (info.status === 'warn') {
         banner.classList.add('border-amber-500/40', 'bg-amber-500/5');
+        if (envDot) envDot.classList.add('bg-amber-400');
         slow.classList.remove('hidden');
-        slow.textContent = '可能偏慢或不在官方支持范围：' + (info.detail || '');
+        slow.textContent = '仍可尝试训练，但不在官方推荐范围内。';
       } else {
         banner.classList.add('border-rose-500/40', 'bg-rose-500/5');
-        slow.classList.remove('hidden');
-        slow.textContent = _fixTrainEnvBusy
-          ? '正在自动安装缺失组件，完成后可开训。'
-          : '无法开训：可点「一键修复环境」自动安装，或手动按下方命令操作。';
+        if (envDot) envDot.classList.add('bg-rose-400');
+        if (!_fixTrainEnvBusy) {
+          slow.classList.remove('hidden');
+          slow.textContent = '无法开训：可点「一键修复环境」，或按下方命令手动安装。';
+        } else if (!(slow.textContent || '').includes('卡住')) {
+          slow.classList.remove('hidden');
+          slow.textContent = '正在安装缺失组件，请稍候…';
+        }
       }
-      // 环境未就绪时禁用开训按钮（训练中除外）
       if (!_trainBusy) {
         const btn = document.getElementById('trainBtn');
         const block = info.status === 'unsupported' || _fixTrainEnvBusy;
@@ -2313,8 +2827,14 @@
       pathEl.classList.remove('text-slate-500');
       pathEl.classList.add('text-slate-200');
       const classes = (info.class_names || []).join(', ') || '—';
-      metaEl.textContent = `${info.display_name} · 图 ${info.image_count} / 标注 ${info.label_count} · 类别 [${classes}]`;
-      metaEl.className = 'text-[11px] text-emerald-400';
+      const nImg = info.image_count != null ? info.image_count : '—';
+      const nLab = info.label_count != null ? info.label_count : '—';
+      metaEl.innerHTML =
+        `<span class="inline-flex items-center gap-1.5 text-emerald-400">`
+        + `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>`
+        + `${info.display_name || '数据集'} · 图 ${nImg} / 标注 ${nLab}</span>`
+        + `<span class="text-slate-500"> · 类别 [${classes}]</span>`;
+      metaEl.className = 'text-[11px] mt-2 leading-relaxed';
       showToast(`已选择数据集：${info.display_name}`);
     }
 
@@ -2442,11 +2962,12 @@
       const epoch = Math.max(0, Number(info.epoch) || 0);
       const pct = Math.min(100, Math.round((epoch / total) * 100));
       if (info.status === 'starting') resetTrainCurve();
-      document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+      document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0 ring-4 ring-amber-400/20';
       document.getElementById('trainStatusText').textContent =
         info.status === 'starting' ? `准备训练 · ${name}` : `训练进行中 · ${name}`;
-        document.getElementById('trainProgressBar').style.width = `${pct}%`;
+      document.getElementById('trainProgressBar').style.width = `${pct}%`;
       document.getElementById('trainEpochText').textContent = `Epoch ${epoch} / ${total}`;
+      if (info.status === 'starting') _setTrainChartEmpty(true);
       if (info.map50 != null) document.getElementById('metricMap').textContent = _fmtPct(info.map50);
       if (info.box_loss != null) document.getElementById('metricLoss').textContent = _fmtLoss(info.box_loss);
       if (info.recall != null) document.getElementById('metricRecall').textContent = _fmtPct(info.recall);
@@ -2462,7 +2983,7 @@
       trainLastArtifact = info || null;
       const name = (info && (info.display_name || info.run_name)) || 'train';
       const total = (info && info.total) || 1;
-          document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+      document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 ring-4 ring-emerald-400/20';
       document.getElementById('trainStatusText').textContent = `训练已完成 · ${name}`;
       document.getElementById('trainProgressBar').style.width = '100%';
       document.getElementById('trainEpochText').textContent = `Epoch ${total} / ${total}`;
@@ -2489,7 +3010,7 @@
     function onTrainFailed(info) {
       _setTrainBusy(false);
       const msg = (info && info.message) || '训练失败';
-      document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+      document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 ring-4 ring-rose-500/20';
       document.getElementById('trainStatusText').textContent = '训练失败';
       document.getElementById('trainArtifactCard').classList.add('opacity-50');
       _showSlowReason(msg);
@@ -2521,47 +3042,158 @@
       box.appendChild(row);
       box.scrollTop = box.scrollHeight;
     }
+    function _newDeviceId() {
+      return 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    }
+    function openAddDeviceModal(editId) {
+      const title = document.getElementById('deviceModalTitle');
+      const idEl = document.getElementById('editDeviceId');
+      const d = editId ? devices.find(x => x.id === editId) : null;
+      idEl.value = d ? d.id : '';
+      title.textContent = d ? '编辑端侧设备（SSH）' : '接入端侧网关（SSH）';
+      document.getElementById('newDevName').value = d ? (d.name || '') : '';
+      document.getElementById('newDevHost').value = d ? (d.host || '') : '';
+      document.getElementById('newDevPort').value = d ? (d.port || 22) : 22;
+      document.getElementById('newDevUser').value = d ? (d.username || 'root') : 'root';
+      document.getElementById('newDevPass').value = d ? (d.password || '') : '';
+      document.getElementById('newDevRemote').value = d ? (d.remote_dir || '/userdata/models') : '/userdata/models';
+      document.getElementById('addDeviceModal').classList.remove('hidden');
+    }
+    function loadDevicesFromShell() {
+      if (location.protocol === 'file:') studioBridge('studio://devices-load');
+    }
+    function onDevicesLoaded(info) {
+      const list = (info && info.devices) || [];
+      devices = Array.isArray(list) ? list.map(d => ({
+        id: d.id || _newDeviceId(),
+        name: d.name || d.host || 'device',
+        host: d.host || '',
+        port: d.port || 22,
+        username: d.username || 'root',
+        password: d.password || '',
+        remote_dir: d.remote_dir || '/userdata/models',
+        selected: d.selected !== false,
+        online: d.online,
+        model: d.model || '待下发',
+        last_error: d.last_error || ''
+      })) : [];
+      renderDevices();
+    }
+    function getDevicesPayload() {
+      return { devices: devices.slice() };
+    }
+    function saveDevices() {
+      if (location.protocol !== 'file:') return showToast('请在桌面壳中保存设备');
+      studioBridge('studio://devices-save');
+    }
+    function onDevicesSaved(info) {
+      if (!info) return;
+      showToast(info.message || (info.ok ? '已保存' : '保存失败'));
+      if (info.ok && Array.isArray(info.devices)) onDevicesLoaded(info);
+    }
+    function getProbeDevicePayload() {
+      const d = devices.find(x => x.id === _probeDeviceId);
+      return d || null;
+    }
+    function probeDevice(id) {
+      _probeDeviceId = id;
+      if (location.protocol !== 'file:') return showToast('请在桌面壳中测试连接');
+      appendEdgeLog(`<span class="text-blue-400">[系统]</span> 正在探测设备连接…`);
+      studioBridge('studio://device-probe');
+    }
+    function onDeviceProbeResult(info) {
+      if (!info) return;
+      const id = info.id || _probeDeviceId;
+      const d = devices.find(x => x.id === id);
+      if (d) {
+        d.online = !!info.online;
+        d.last_error = info.ok ? '' : (info.message || '');
+      }
+      renderDevices();
+      appendEdgeLog(
+        info.ok
+          ? `<span class="text-emerald-400">[连通]</span> ${info.message || 'OK'}`
+          : `<span class="text-rose-400">[失败]</span> ${info.message || '无法连接'}`
+      );
+      showToast(info.message || (info.ok ? '连通' : '连接失败'));
+    }
+    function removeDevice(id) {
+      devices = devices.filter(d => d.id !== id);
+      renderDevices();
+      saveDevices();
+    }
     function renderDevices() {
-      document.getElementById('devicesGrid').innerHTML = devices.map((d, i) => {
-        const border = d.online && d.selected ? 'border-2 border-blue-500/60' : 'border border-slate-800';
-        const status = d.online
-          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px]">● 在线运行</span>'
-          : '<span class="px-2 py-0.5 rounded-full bg-slate-700 text-slate-400 text-[10px]">○ 离线休眠</span>';
-        const body = d.online ? `
-          <div class="flex justify-between"><span class="text-slate-500">当前模型</span><span class="font-mono text-slate-200">${d.model}</span></div>
-          <div class="flex justify-between"><span class="text-slate-500">推理耗时</span><span class="font-mono text-emerald-400">${d.latency}</span></div>
-          <div class="flex justify-between"><span class="text-slate-500">${d.loadLabel}</span><span class="font-mono text-slate-300">${d.loadValue}</span></div>
-        ` : `
-          <div class="flex justify-between"><span class="text-slate-500">上次模型</span><span class="font-mono text-slate-400">${d.model}</span></div>
-          <div class="flex justify-between"><span class="text-slate-500">最后心跳</span><span class="font-mono text-slate-400">${d.lastHeartbeat || '—'}</span></div>
-          <div class="flex justify-between"><span class="text-slate-500">IP 地址</span><span class="font-mono text-slate-400">${d.ip}</span></div>
-        `;
+      const grid = document.getElementById('devicesGrid');
+      if (!devices.length) {
+        grid.innerHTML = `<div class="theme-panel col-span-full border border-dashed border-slate-700 rounded-xl p-6 text-center text-slate-500 text-sm">暂无设备。点击「添加设备」填写 SSH 信息。</div>`;
+        return;
+      }
+      grid.innerHTML = devices.map((d, i) => {
+        const online = d.online === true;
+        const unknown = d.online == null;
+        const border = d.selected ? 'border-2 border-blue-500/60' : 'border border-slate-800';
+        const status = online
+          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px]">● 在线</span>'
+          : unknown
+            ? '<span class="px-2 py-0.5 rounded-full bg-slate-700 text-slate-400 text-[10px]">○ 未探测</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 text-[10px]">✕ 离线</span>';
+        const err = d.last_error ? `<div class="text-rose-300/90 truncate" title="${String(d.last_error).replace(/"/g,'&quot;')}">错误：${d.last_error}</div>` : '';
         return `
-        <div class="theme-panel bg-[#111827] ${border} rounded-xl p-4 space-y-3 ${d.online ? '' : 'opacity-70'}">
+        <div class="theme-panel bg-[#111827] ${border} rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between gap-2">
             <label class="flex items-center gap-2 font-semibold font-mono text-white min-w-0">
-              <input type="checkbox" ${d.selected ? 'checked' : ''} ${d.online ? '' : 'disabled'}
+              <input type="checkbox" ${d.selected ? 'checked' : ''}
                 onchange="devices[${i}].selected=this.checked; renderDevices();"
                 class="rounded bg-slate-800 border-slate-600">
-              <span class="truncate">${d.name}</span>
+              <span class="truncate">${d.name || d.host}</span>
             </label>
             ${status}
           </div>
-          <div class="theme-subpanel bg-[#0B0F17] rounded-lg p-2.5 space-y-1.5 text-[11px]">${body}</div>
+          <div class="theme-subpanel bg-[#0B0F17] rounded-lg p-2.5 space-y-1.5 text-[11px]">
+            <div class="flex justify-between gap-2"><span class="text-slate-500 shrink-0">SSH</span><span class="font-mono text-slate-200 truncate">${d.username || 'root'}@${d.host || '—'}:${d.port || 22}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-500 shrink-0">远端</span><span class="font-mono text-slate-300 truncate">${d.remote_dir || '/userdata/models'}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-500 shrink-0">模型</span><span class="font-mono text-slate-200 truncate">${d.model || '待下发'}</span></div>
+            ${err}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="probeDevice('${d.id}')" class="px-2 py-1 rounded-md text-[10px] bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700">测试连接</button>
+            <button type="button" onclick="openAddDeviceModal('${d.id}')" class="px-2 py-1 rounded-md text-[10px] bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700">编辑</button>
+            <button type="button" onclick="removeDevice('${d.id}')" class="px-2 py-1 rounded-md text-[10px] bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20">删除</button>
+          </div>
         </div>`;
       }).join('');
     }
     function confirmAddDevice() {
-      const n = document.getElementById('newDevName').value.trim();
-      if (!n) return;
-      devices.unshift({
-        name: n, model: '待下发', prevModel: '无',
-        latency: '—', loadLabel: 'NPU 负载 / 温度', loadValue: '—',
-        online: true, selected: true, ip: '192.168.10.200'
-      });
+      const name = document.getElementById('newDevName').value.trim();
+      const host = document.getElementById('newDevHost').value.trim();
+      const port = parseInt(document.getElementById('newDevPort').value, 10) || 22;
+      const username = document.getElementById('newDevUser').value.trim() || 'root';
+      const password = document.getElementById('newDevPass').value;
+      const remote_dir = document.getElementById('newDevRemote').value.trim() || '/userdata/models';
+      if (!host) return showToast('请填写主机地址');
+      const editId = document.getElementById('editDeviceId').value;
+      if (editId) {
+        const d = devices.find(x => x.id === editId);
+        if (d) {
+          d.name = name || host;
+          d.host = host;
+          d.port = port;
+          d.username = username;
+          d.password = password;
+          d.remote_dir = remote_dir;
+        }
+      } else {
+        devices.unshift({
+          id: _newDeviceId(),
+          name: name || host,
+          host, port, username, password, remote_dir,
+          selected: true, online: null, model: '待下发', last_error: ''
+        });
+      }
       closeModal('addDeviceModal');
       renderDevices();
-      showToast(`已接入设备 ${n}`);
+      saveDevices();
+      showToast(editId ? '设备已更新' : `已添加设备 ${name || host}`);
     }
     function _artifactBaseName(p) {
       if (!p) return '';
@@ -2598,7 +3230,7 @@
       if (!meta) {
         banner.classList.add('border-slate-700');
         title.textContent = '待下发模型：尚未绑定训练产物';
-        detail.textContent = '请先在训练页完成一次训练；完成后自动带入 best.pt / ONNX。真 SSH / RKNN 转换后续接入。';
+        detail.textContent = '请先在训练页完成一次训练；完成后自动带入 best.pt / ONNX，再经 SSH 下发。RKNN 转换后续接入。';
         return;
       }
       banner.classList.add('border-emerald-500/40', 'bg-emerald-500/5');
@@ -2607,59 +3239,94 @@
       if (meta.best_pt) bits.push(`best.pt → ${meta.best_pt}`);
       if (meta.onnx) bits.push(`onnx → ${meta.onnx}`);
       if (meta.save_dir) bits.push(`目录 → ${meta.save_dir}`);
-      bits.push('说明：当前为产物路径绑定；RKNN 转换与真下发尚未接入');
+      bits.push('下发方式：SSH/SFTP（RKNN 转换仍后置）');
       detail.textContent = bits.join(' · ');
       detail.title = detail.textContent;
     }
 
+    function getDeployPayload() {
+      const meta = getDeployPackageMeta() || {};
+      const files = [];
+      if (meta.best_pt) files.push(meta.best_pt);
+      if (meta.onnx) files.push(meta.onnx);
+      return {
+        devices: devices.filter(d => d.selected && d.host),
+        files,
+        package_name: meta.packageName || ''
+      };
+    }
+
+    function _setDeployBusy(busy) {
+      _deployBusy = !!busy;
+      const btn = document.getElementById('deployBtn');
+      if (!btn) return;
+      btn.disabled = !!busy;
+      btn.classList.toggle('opacity-60', !!busy);
+      btn.classList.toggle('cursor-not-allowed', !!busy);
+    }
+
+    function onDeployProgress(info) {
+      const card = document.getElementById('deployProgressCard');
+      if (card) card.classList.remove('hidden');
+      _setDeployBusy(true);
+      const pct = Number(info && info.percent);
+      if (Number.isFinite(pct) && pct >= 0) {
+        document.getElementById('deployBar').style.width = `${Math.min(100, pct)}%`;
+        document.getElementById('deployPercent').textContent = `${Math.min(100, pct)}%`;
+      }
+      if (info && info.message) {
+        document.getElementById('deployStepText').textContent = info.message;
+      }
+    }
+
+    function onDeployResult(info) {
+      _setDeployBusy(false);
+      const card = document.getElementById('deployProgressCard');
+      document.getElementById('deployBar').style.width = '100%';
+      document.getElementById('deployPercent').textContent = '100%';
+      document.getElementById('deployStepText').textContent = (info && info.message) || '下发结束';
+      if (info && Array.isArray(info.devices)) onDevicesLoaded(info);
+      else renderDevices();
+      const results = (info && info.results) || [];
+      results.forEach(r => {
+        appendEdgeLog(
+          r.ok
+            ? `<span class="text-emerald-400">[${r.name || r.id}]</span> ${r.message || '上传成功'}`
+            : `<span class="text-rose-400">[${r.name || r.id}]</span> ${r.message || '失败'}`
+        );
+      });
+      if (!results.length && info && info.message) {
+        appendEdgeLog(`<span class="text-blue-400">[系统]</span> ${info.message}`);
+      }
+      showToast((info && info.message) || (info && info.ok ? '下发完成' : '下发失败'));
+      setTimeout(() => { if (card && !_deployBusy) card.classList.add('hidden'); }, 4000);
+    }
+
     function deployToEdge() {
-      if (_deployTimer) return;
+      if (_deployBusy) return;
       const meta = getDeployPackageMeta();
       if (!meta) {
         showToast('请先完成训练并生成产物，再下发');
         syncDeployArtifactUI();
         return;
       }
-      const targets = devices.filter(d => d.online && d.selected);
+      const targets = devices.filter(d => d.selected && d.host);
       if (!targets.length) {
-        showToast('请先勾选在线设备');
+        showToast('请先添加并勾选设备（需填写主机地址）');
+        return;
+      }
+      if (location.protocol !== 'file:') {
+        showToast('请在桌面壳中执行 SSH 下发');
         return;
       }
       const card = document.getElementById('deployProgressCard');
-      const btn = document.getElementById('deployBtn');
-      const steps = [
-        `正在校验训练产物 ${meta.packageName}...`,
-        '正在准备下发通道（演示：尚未接真 SSH）...',
-        `正在模拟推送 ${meta.packageName}...`,
-        '正在回写设备模型名...',
-        '路径绑定演示完成'
-      ];
       card.classList.remove('hidden');
-      btn.disabled = true;
-      btn.classList.add('opacity-60', 'cursor-not-allowed');
-      let p = 0;
-      _deployTimer = setInterval(() => {
-        p = Math.min(100, p + 20);
-        const stepIdx = Math.min(steps.length - 1, Math.floor(p / 20) - 1);
-        document.getElementById('deployBar').style.width = `${p}%`;
-        document.getElementById('deployPercent').textContent = `${p}%`;
-        document.getElementById('deployStepText').textContent = steps[Math.max(0, stepIdx)];
-        if (p >= 100) {
-          clearInterval(_deployTimer);
-          _deployTimer = null;
-          targets.forEach(d => {
-            d.prevModel = d.model;
-            d.model = meta.packageName;
-          });
-          renderDevices();
-          appendEdgeLog(
-            `<span class="text-blue-400">[系统]</span> 已绑定训练产物 <span class="text-emerald-400">${meta.packageName}</span> 至 ${targets.length} 台设备（演示；真 SSH/RKNN 后置）`
-          );
-          btn.disabled = false;
-          btn.classList.remove('opacity-60', 'cursor-not-allowed');
-          showToast(`已绑定产物：${meta.packageName}`);
-        }
-      }, 280);
+      document.getElementById('deployBar').style.width = '0%';
+      document.getElementById('deployPercent').textContent = '0%';
+      document.getElementById('deployStepText').textContent = `准备经 SSH 下发 ${meta.packageName}…`;
+      _setDeployBusy(true);
+      appendEdgeLog(`<span class="text-blue-400">[系统]</span> 开始下发 <span class="text-emerald-400">${meta.packageName}</span> → ${targets.length} 台设备`);
+      studioBridge('studio://deploy-start');
     }
 
     window.addEventListener('keydown', (e) => {

@@ -356,11 +356,7 @@ def probe_gpu_env() -> GpuEnvInfo:
         return GpuEnvInfo(
             status="ok",
             title="训练环境就绪",
-            detail=(
-                f"将使用：{gpu_name}"
-                + (f" · 驱动 {driver}" if driver else "")
-                + f" · 算力 {cc} · {_CUDA_RUNTIME_LABEL}"
-            ),
+            detail=f"将使用 {gpu_name} 进行 GPU 训练",
             gpu_name=gpu_name,
             driver_version=driver or "未知",
             cuda_available=True,

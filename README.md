@@ -19,4 +19,4 @@ uv pip install -e .
 python -m edgeai_studio
 ```
 
-可选：`".[train]"`（训练）、`".[cpu]"` / `".[gpu]"`（AI 预标，按需）。
+可选：`".[train]"`（训练）、`".[deploy]"`（SSH 下发）、`".[cpu]"` / `".[gpu]"`（AI 预标，按需）。

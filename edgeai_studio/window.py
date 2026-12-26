@@ -14,11 +14,28 @@ from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from edgeai_studio import __appname__, __version__
 from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_safe
+from edgeai_studio.deploy_ssh import (
+    deploy_artifacts,
+    load_devices,
+    probe_device,
+    save_devices,
+)
 from edgeai_studio.gpu_env import probe_gpu_env
 from edgeai_studio.label_io import load_sidecar_for_image, save_frames_sidecars
 from edgeai_studio.train_dataset import inspect_train_dataset
-from edgeai_studio.train_env_bootstrap import plan_from_probe, run_bootstrap
+from edgeai_studio.train_env_bootstrap import (
+    BootstrapCancelled,
+    plan_from_probe,
+    request_cancel,
+    run_bootstrap,
+)
 from edgeai_studio.train_runner import TrainWorker, parse_train_request
+from edgeai_studio.video_frames import (
+    default_export_dir,
+    extract_frames,
+    probe_video,
+    suggest_interval,
+)
 from edgeai_studio.yolo_export import default_export_root, export_frames_yolo
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -74,17 +91,115 @@ class FixTrainEnvWorker(QThread):
     failed = pyqtSignal(str)
 
     def run(self) -> None:
-        def _cb(message: str, percent: int) -> None:
-            self.progress.emit(
-                {"message": message, "percent": int(percent), "busy": True}
-            )
+        def _cb(info: dict) -> None:
+            payload = dict(info or {})
+            payload.setdefault("busy", True)
+            self.progress.emit(payload)
 
         try:
             result = run_bootstrap(on_progress=_cb, repo_root=_REPO_ROOT)
+        except BootstrapCancelled as exc:
+            self.failed.emit(str(exc) or "安装已取消")
+            return
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
             return
         self.finished_ok.emit(result)
+
+
+class DeploySshWorker(QThread):
+    """SFTP push model files to selected edge devices."""
+
+    progress = pyqtSignal(dict)
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(
+        self, devices: list[dict], local_files: list[str], parent=None
+    ):
+        super().__init__(parent)
+        self._devices = devices
+        self._local_files = local_files
+
+    def run(self) -> None:
+        def _cb(info: dict) -> None:
+            self.progress.emit(info)
+
+        try:
+            result = deploy_artifacts(
+                self._devices,
+                local_files=self._local_files,
+                on_progress=_cb,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+            return
+        self.finished_ok.emit(result.to_js_dict())
+
+
+class VideoExtractWorker(QThread):
+    """Extract JPEG frames from one or more videos off the UI thread."""
+
+    progress = pyqtSignal(dict)
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(
+        self,
+        videos: list[str],
+        *,
+        every_n_frames: int,
+        mode: str,
+        repo_root: Path,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._videos = videos
+        self._every_n = max(1, int(every_n_frames))
+        self._mode = mode
+        self._repo_root = repo_root
+
+    def run(self) -> None:
+        all_paths: list[str] = []
+        try:
+            for i, video in enumerate(self._videos):
+                src = Path(video)
+                out_dir = default_export_dir(self._repo_root, src)
+                self.progress.emit(
+                    {
+                        "status": "progress",
+                        "phase": "video",
+                        "current": i,
+                        "total": max(1, len(self._videos)),
+                        "name": src.name,
+                        "message": f"抽帧 {i + 1}/{len(self._videos)}：{src.name}",
+                    }
+                )
+
+                def _cb(info: dict, name=src.name) -> None:
+                    payload = dict(info or {})
+                    payload.setdefault("name", name)
+                    self.progress.emit(payload)
+
+                paths = extract_frames(
+                    src,
+                    out_dir,
+                    every_n_frames=self._every_n,
+                    on_progress=_cb,
+                )
+                all_paths.extend(paths)
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+            return
+        self.finished_ok.emit(
+            {
+                "mode": self._mode,
+                "paths": all_paths,
+                "video_count": len(self._videos),
+                "frame_count": len(all_paths),
+                "every_n_frames": self._every_n,
+            }
+        )
 
 
 class StudioWebPage(QWebEnginePage):
@@ -129,6 +244,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._save_worker: SaveLabelsWorker | None = None
         self._export_yolo_worker: ExportYoloWorker | None = None
         self._fix_train_env_worker: FixTrainEnvWorker | None = None
+        self._deploy_worker: DeploySshWorker | None = None
+        self._video_worker: VideoExtractWorker | None = None
         self._ai_worker: AutoLabelWorker | None = None
         self._last_artifact_dir: str | None = None
         self._labeling_wrapper = None
@@ -288,6 +405,11 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self.import_images(mode)
         elif cmd == "import-folder":
             self.import_folder()
+        elif cmd == "import-video":
+            mode = "replace"
+            if url is not None:
+                mode = QtCore.QUrlQuery(url).queryItemValue("mode") or "replace"
+            self.import_video(mode)
         elif cmd == "pick-train-dataset":
             self.pick_train_dataset()
         elif cmd == "start-train":
@@ -304,6 +426,16 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self.push_gpu_status()
         elif cmd == "fix-train-env":
             self.fix_train_env(auto=False)
+        elif cmd == "cancel-fix-train-env":
+            self.cancel_fix_train_env()
+        elif cmd == "devices-load":
+            self.push_devices()
+        elif cmd == "devices-save":
+            self.save_devices_from_ui()
+        elif cmd == "device-probe":
+            self.probe_device_from_ui()
+        elif cmd == "deploy-start":
+            self.start_deploy()
         elif cmd in ("open-path", "open-train-dir"):
             self.open_train_artifact_dir()
         elif cmd == "reload":
@@ -552,10 +684,311 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         paths = list(getattr(view, "image_list", []) or [])
         self._push_imported_to_ui("replace", paths, emit_start=False)
 
+    def import_video(self, mode: str = "replace"):
+        """选视频 → 抽帧到 userdata/video_frames → 写入标注队列。"""
+        if (
+            self._video_worker is not None
+            and self._video_worker.isRunning()
+        ):
+            QtWidgets.QMessageBox.information(
+                self, "正在抽帧", "已有视频正在抽帧，请稍候…"
+            )
+            return
+        if not self._ensure_labeling():
+            return
+        view = self._labeling_view()
+        if view is None:
+            return
+        if hasattr(view, "may_continue") and not view.may_continue():
+            return
+
+        start = Path.home() / "Desktop"
+        if not start.is_dir():
+            start = Path.home()
+        filters = (
+            "视频文件 (*.mp4 *.avi *.mov *.mkv *.wmv *.m4v *.webm *.mpeg *.mpg);;"
+            "所有文件 (*.*)"
+        )
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self,
+            "选择视频（将抽帧后进入标注）",
+            str(start),
+            filters,
+        )
+        if not paths:
+            return
+
+        # 用第一个视频建议抽帧间隔
+        try:
+            info = probe_video(paths[0])
+            suggested = suggest_interval(info.fps, prefer_fps=2.0)
+            tip = (
+                f"{Path(paths[0]).name} ≈ {info.fps:.1f} FPS，"
+                f"约 {info.frame_count} 帧。"
+                f"建议每隔 {suggested} 帧取 1 张（约 2 张/秒）。"
+            )
+        except Exception as exc:  # noqa: BLE001
+            suggested = 15
+            tip = f"无法读取视频信息（{exc}），默认每隔 15 帧取 1 张。"
+
+        every_n, ok = QtWidgets.QInputDialog.getInt(
+            self,
+            "视频抽帧间隔",
+            tip + "\n\n每隔多少帧保存 1 张？（1 = 全量，越大越稀）",
+            suggested,
+            1,
+            10000,
+            1,
+        )
+        if not ok:
+            return
+
+        self._begin_import_progress(1, mode)
+        self._emit_import_progress(
+            force=True,
+            status="progress",
+            current=0,
+            total=1,
+            name="准备抽帧…",
+            phase="video",
+            labeled=0,
+        )
+        worker = VideoExtractWorker(
+            list(paths),
+            every_n_frames=every_n,
+            mode=mode,
+            repo_root=_REPO_ROOT,
+            parent=self,
+        )
+        worker.progress.connect(self._on_video_extract_progress)
+        worker.finished_ok.connect(self._on_video_extract_ok)
+        worker.failed.connect(self._on_video_extract_failed)
+        worker.finished.connect(self._on_video_extract_thread_finished)
+        self._video_worker = worker
+        worker.start()
+
+    def _on_video_extract_progress(self, info: dict):
+        payload = dict(info or {})
+        payload.setdefault("status", "progress")
+        payload.setdefault("phase", "video")
+        self._emit_import_progress(force=True, **payload)
+
+    def _on_video_extract_ok(self, result: dict):
+        paths = list((result or {}).get("paths") or [])
+        mode = str((result or {}).get("mode") or "replace")
+        if not paths:
+            self._emit_import_progress(
+                force=True,
+                status="error",
+                current=0,
+                total=1,
+                message="抽帧结果为空",
+            )
+            return
+        view = self._labeling_view()
+        if view is None:
+            self._emit_import_progress(
+                force=True,
+                status="error",
+                current=0,
+                total=len(paths),
+                message="标注后端未就绪",
+            )
+            return
+        self._emit_import_progress(
+            force=True,
+            status="progress",
+            current=0,
+            total=len(paths),
+            name="写入标注后端…",
+            phase="image",
+            labeled=0,
+            message=f"抽帧完成 {(result or {}).get('frame_count') or len(paths)} 张，正在导入…",
+        )
+        if mode != "append":
+            view.file_list_widget.clear()
+            view.fn_to_index.clear()
+            view.filename = None
+        view.import_dropped_image_files(paths)
+        self._push_imported_to_ui(mode, paths, emit_start=False)
+
+    def _on_video_extract_failed(self, message: str):
+        self._emit_import_progress(
+            force=True,
+            status="error",
+            current=0,
+            total=1,
+            message=f"视频抽帧失败：{message}",
+        )
+        QtWidgets.QMessageBox.warning(self, "视频抽帧失败", str(message))
+
+    def _on_video_extract_thread_finished(self):
+        self._video_worker = None
+
     def _on_prototype_loaded(self, ok: bool):
         if ok:
             # 启动时只探测，不自动下载体量大的 CUDA torch；进入训练页再自动修复
             self.push_gpu_status(maybe_auto_fix=False)
+            self.push_devices()
+
+    def push_devices(self):
+        devices = [d.to_public_dict() for d in load_devices()]
+        self._call_js("onDevicesLoaded", {"devices": devices})
+
+    def save_devices_from_ui(self):
+        self.view.page().runJavaScript(
+            "typeof getDevicesPayload==='function' ? JSON.stringify(getDevicesPayload()) : 'null'",
+            self._on_devices_save_json,
+        )
+
+    def _on_devices_save_json(self, raw: str | None):
+        if not raw or raw == "null":
+            self._call_js(
+                "onDevicesSaved",
+                {"ok": False, "message": "没有可保存的设备数据"},
+            )
+            return
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            self._call_js(
+                "onDevicesSaved",
+                {"ok": False, "message": "设备数据解析失败"},
+            )
+            return
+        devices = (payload or {}).get("devices") or []
+        try:
+            path = save_devices(devices)
+        except Exception as exc:  # noqa: BLE001
+            self._call_js(
+                "onDevicesSaved",
+                {"ok": False, "message": f"保存失败：{exc}"},
+            )
+            return
+        self._call_js(
+            "onDevicesSaved",
+            {
+                "ok": True,
+                "message": f"已保存 {len(devices)} 台设备",
+                "path": str(path),
+                "devices": [d.to_public_dict() for d in load_devices()],
+            },
+        )
+
+    def probe_device_from_ui(self):
+        self.view.page().runJavaScript(
+            "typeof getProbeDevicePayload==='function' ? JSON.stringify(getProbeDevicePayload()) : 'null'",
+            self._on_probe_device_json,
+        )
+
+    def _on_probe_device_json(self, raw: str | None):
+        if not raw or raw == "null":
+            self._call_js(
+                "onDeviceProbeResult",
+                {"ok": False, "message": "没有待探测设备"},
+            )
+            return
+        try:
+            device = json.loads(raw)
+        except json.JSONDecodeError:
+            self._call_js(
+                "onDeviceProbeResult",
+                {"ok": False, "message": "设备数据解析失败"},
+            )
+            return
+        try:
+            result = probe_device(device or {})
+        except Exception as exc:  # noqa: BLE001
+            self._call_js(
+                "onDeviceProbeResult",
+                {
+                    "ok": False,
+                    "online": False,
+                    "id": (device or {}).get("id"),
+                    "message": str(exc),
+                },
+            )
+            return
+        self._call_js("onDeviceProbeResult", result)
+
+    def start_deploy(self):
+        if self._deploy_worker is not None and self._deploy_worker.isRunning():
+            self._call_js(
+                "onDeployProgress",
+                {"message": "正在下发，请稍候…", "percent": -1, "busy": True},
+            )
+            return
+        self.view.page().runJavaScript(
+            "typeof getDeployPayload==='function' ? JSON.stringify(getDeployPayload()) : 'null'",
+            self._on_deploy_payload_json,
+        )
+
+    def _on_deploy_payload_json(self, raw: str | None):
+        if not raw or raw == "null":
+            self._call_js(
+                "onDeployResult",
+                {"ok": False, "message": "没有可下发的数据"},
+            )
+            return
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            self._call_js(
+                "onDeployResult",
+                {"ok": False, "message": "下发数据解析失败"},
+            )
+            return
+        devices = (payload or {}).get("devices") or []
+        files = (payload or {}).get("files") or []
+        # 同步保存设备列表
+        try:
+            save_devices(devices)
+        except Exception:  # noqa: BLE001
+            pass
+        worker = DeploySshWorker(devices, files, parent=self)
+        worker.progress.connect(self._on_deploy_progress)
+        worker.finished_ok.connect(self._on_deploy_ok)
+        worker.failed.connect(self._on_deploy_failed)
+        worker.finished.connect(self._on_deploy_thread_finished)
+        self._deploy_worker = worker
+        worker.start()
+
+    def _on_deploy_progress(self, info: dict):
+        self._call_js("onDeployProgress", info or {})
+
+    def _on_deploy_ok(self, result: dict):
+        # 用成功结果回写设备 model
+        devices = load_devices()
+        by_id = {d.id: d for d in devices}
+        for row in (result or {}).get("results") or []:
+            did = str(row.get("id") or "")
+            if did in by_id and row.get("ok"):
+                by_id[did].model = str(row.get("model") or by_id[did].model)
+                by_id[did].online = True
+                by_id[did].last_error = ""
+            elif did in by_id:
+                by_id[did].online = False
+                by_id[did].last_error = str(row.get("message") or "")
+        try:
+            save_devices(list(by_id.values()))
+        except Exception:  # noqa: BLE001
+            pass
+        self._call_js(
+            "onDeployResult",
+            {
+                **(result or {}),
+                "devices": [d.to_public_dict() for d in load_devices()],
+            },
+        )
+
+    def _on_deploy_failed(self, message: str):
+        self._call_js(
+            "onDeployResult",
+            {"ok": False, "message": f"下发失败：{message}", "results": []},
+        )
+
+    def _on_deploy_thread_finished(self):
+        self._deploy_worker = None
 
     def push_gpu_status(self, *, maybe_auto_fix: bool = True):
         info = probe_gpu_env()
@@ -611,6 +1044,17 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._fix_train_env_worker = worker
         worker.start()
 
+    def cancel_fix_train_env(self):
+        killed = request_cancel()
+        self._call_js(
+            "onFixTrainEnvProgress",
+            {
+                "message": "正在取消安装…" if killed else "没有进行中的安装进程",
+                "percent": -1,
+                "busy": True,
+            },
+        )
+
     def _on_fix_train_env_progress(self, info: dict):
         self._call_js("onFixTrainEnvProgress", info or {})
 
@@ -631,9 +1075,25 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def _on_fix_train_env_failed(self, message: str):
         self.push_gpu_status(maybe_auto_fix=False)
+        cancelled = "取消" in (message or "")
+        detail = (message or "").strip()
+        if cancelled:
+            msg = "已取消安装，可稍后重试「一键修复环境」"
+        else:
+            msg = (
+                f"自动安装失败：{detail}"
+                if detail
+                else "自动安装失败"
+            )
+            if "重试" not in msg:
+                msg += "。请点「一键修复环境」重试；若反复失败，可取消后按界面提示手动安装。"
         self._call_js(
             "onFixTrainEnvResult",
-            {"ok": False, "message": f"自动安装失败：{message}"},
+            {
+                "ok": False,
+                "cancelled": cancelled,
+                "message": msg,
+            },
         )
 
     def _on_fix_train_env_thread_finished(self):
