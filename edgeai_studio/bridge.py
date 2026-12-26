@@ -18,6 +18,12 @@ def call_js_void(page, code: str) -> None:
     page.runJavaScript(code)
 
 
+def call_js_fn(page, fn: str, *args: Any) -> None:
+    """Invoke ``fn(arg0, arg1, …)`` with JSON-encoded arguments."""
+    encoded = ", ".join(json.dumps(a, ensure_ascii=False) for a in args)
+    page.runJavaScript(f"if (typeof {fn}==='function') {fn}({encoded});")
+
+
 def fetch_json(
     page,
     getter_name: str,
@@ -33,6 +39,9 @@ def fetch_json(
     def _done(raw) -> None:
         try:
             if isinstance(raw, dict):
+                on_ok(raw)
+                return
+            if isinstance(raw, list):
                 on_ok(raw)
                 return
             if raw is None:
@@ -61,3 +70,27 @@ def fetch_json(
         f"? JSON.stringify({getter_name}()) : 'null'",
         _done,
     )
+
+
+def wire_worker(
+    worker,
+    *,
+    on_progress: Callable[[dict], None] | None = None,
+    on_ok: Callable[[dict], None] | None = None,
+    on_failed: Callable[[str], None] | None = None,
+    on_finished: Callable[[], None] | None = None,
+):
+    """Connect standard StudioWorker signals and start the thread.
+
+    Returns the same ``worker`` after ``start()``.
+    """
+    if on_progress is not None and hasattr(worker, "progress"):
+        worker.progress.connect(on_progress)
+    if on_ok is not None and hasattr(worker, "finished_ok"):
+        worker.finished_ok.connect(on_ok)
+    if on_failed is not None and hasattr(worker, "failed"):
+        worker.failed.connect(on_failed)
+    if on_finished is not None:
+        worker.finished.connect(on_finished)
+    worker.start()
+    return worker

@@ -14,7 +14,13 @@ from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from edgeai_studio import __appname__, __version__
 from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_safe
-from edgeai_studio.bridge import call_js, call_js_void, fetch_json
+from edgeai_studio.bridge import (
+    call_js,
+    call_js_fn,
+    call_js_void,
+    fetch_json,
+    wire_worker,
+)
 from edgeai_studio.deploy_ssh import (
     load_devices,
     probe_device,
@@ -295,9 +301,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self.reload_prototype()
 
     def _call_js_switch_page(self, page_id: str):
-        self.view.page().runJavaScript(
-            f"if (typeof switchPage==='function') switchPage({json.dumps(page_id)}, true);"
-        )
+        call_js_fn(self.view.page(), "switchPage", page_id, True)
 
     def _labeling_view(self):
         if self._labeling_wrapper is None:
@@ -464,12 +468,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             extensions=extensions,
             parent=self,
         )
-        worker.progress.connect(self._on_import_payload_progress)
-        worker.finished_ok.connect(self._on_import_payload_ok)
-        worker.failed.connect(self._on_import_payload_failed)
-        worker.finished.connect(self._on_import_payload_thread_finished)
-        self._import_worker = worker
-        worker.start()
+        self._import_worker = wire_worker(
+            worker,
+            on_progress=self._on_import_payload_progress,
+            on_ok=self._on_import_payload_ok,
+            on_failed=self._on_import_payload_failed,
+            on_finished=self._on_import_payload_thread_finished,
+        )
 
     def _on_import_payload_progress(self, info: dict):
         payload = dict(info or {})
@@ -718,12 +723,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             repo_root=_REPO_ROOT,
             parent=self,
         )
-        worker.progress.connect(self._on_video_extract_progress)
-        worker.finished_ok.connect(self._on_video_extract_ok)
-        worker.failed.connect(self._on_video_extract_failed)
-        worker.finished.connect(self._on_video_extract_thread_finished)
-        self._video_worker = worker
-        worker.start()
+        self._video_worker = wire_worker(
+            worker,
+            on_progress=self._on_video_extract_progress,
+            on_ok=self._on_video_extract_ok,
+            on_failed=self._on_video_extract_failed,
+            on_finished=self._on_video_extract_thread_finished,
+        )
 
     def _on_video_extract_progress(self, info: dict):
         payload = dict(info or {})
@@ -780,27 +786,23 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._call_js("onDevicesLoaded", {"devices": devices})
 
     def save_devices_from_ui(self):
-        self.view.page().runJavaScript(
-            "typeof getDevicesPayload==='function' ? JSON.stringify(getDevicesPayload()) : 'null'",
+        fetch_json(
+            self.view.page(),
+            "getDevicesPayload",
             self._on_devices_save_json,
+            on_error=lambda msg: self._call_js(
+                "onDevicesSaved", {"ok": False, "message": msg}
+            ),
         )
 
-    def _on_devices_save_json(self, raw: str | None):
-        if not raw or raw == "null":
+    def _on_devices_save_json(self, payload):
+        if not payload or not isinstance(payload, dict):
             self._call_js(
                 "onDevicesSaved",
                 {"ok": False, "message": "没有可保存的设备数据"},
             )
             return
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            self._call_js(
-                "onDevicesSaved",
-                {"ok": False, "message": "设备数据解析失败"},
-            )
-            return
-        devices = (payload or {}).get("devices") or []
+        devices = payload.get("devices") or []
         try:
             path = save_devices(devices)
         except Exception as exc:  # noqa: BLE001
@@ -820,35 +822,31 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         )
 
     def probe_device_from_ui(self):
-        self.view.page().runJavaScript(
-            "typeof getProbeDevicePayload==='function' ? JSON.stringify(getProbeDevicePayload()) : 'null'",
+        fetch_json(
+            self.view.page(),
+            "getProbeDevicePayload",
             self._on_probe_device_json,
+            on_error=lambda msg: self._call_js(
+                "onDeviceProbeResult", {"ok": False, "message": msg}
+            ),
         )
 
-    def _on_probe_device_json(self, raw: str | None):
-        if not raw or raw == "null":
+    def _on_probe_device_json(self, device):
+        if not device or not isinstance(device, dict):
             self._call_js(
                 "onDeviceProbeResult",
                 {"ok": False, "message": "没有待探测设备"},
             )
             return
         try:
-            device = json.loads(raw)
-        except json.JSONDecodeError:
-            self._call_js(
-                "onDeviceProbeResult",
-                {"ok": False, "message": "设备数据解析失败"},
-            )
-            return
-        try:
-            result = probe_device(device or {})
+            result = probe_device(device)
         except Exception as exc:  # noqa: BLE001
             self._call_js(
                 "onDeviceProbeResult",
                 {
                     "ok": False,
                     "online": False,
-                    "id": (device or {}).get("id"),
+                    "id": device.get("id"),
                     "message": str(exc),
                 },
             )
@@ -862,40 +860,37 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 {"message": "正在下发，请稍候…", "percent": -1, "busy": True},
             )
             return
-        self.view.page().runJavaScript(
-            "typeof getDeployPayload==='function' ? JSON.stringify(getDeployPayload()) : 'null'",
+        fetch_json(
+            self.view.page(),
+            "getDeployPayload",
             self._on_deploy_payload_json,
+            on_error=lambda msg: self._call_js(
+                "onDeployResult", {"ok": False, "message": msg}
+            ),
         )
 
-    def _on_deploy_payload_json(self, raw: str | None):
-        if not raw or raw == "null":
+    def _on_deploy_payload_json(self, payload):
+        if not payload or not isinstance(payload, dict):
             self._call_js(
                 "onDeployResult",
                 {"ok": False, "message": "没有可下发的数据"},
             )
             return
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            self._call_js(
-                "onDeployResult",
-                {"ok": False, "message": "下发数据解析失败"},
-            )
-            return
-        devices = (payload or {}).get("devices") or []
-        files = (payload or {}).get("files") or []
+        devices = payload.get("devices") or []
+        files = payload.get("files") or []
         # 同步保存设备列表
         try:
             save_devices(devices)
         except Exception:  # noqa: BLE001
             pass
         worker = DeploySshWorker(devices, files, parent=self)
-        worker.progress.connect(self._on_deploy_progress)
-        worker.finished_ok.connect(self._on_deploy_ok)
-        worker.failed.connect(self._on_deploy_failed)
-        worker.finished.connect(self._on_deploy_thread_finished)
-        self._deploy_worker = worker
-        worker.start()
+        self._deploy_worker = wire_worker(
+            worker,
+            on_progress=self._on_deploy_progress,
+            on_ok=self._on_deploy_ok,
+            on_failed=self._on_deploy_failed,
+            on_finished=self._on_deploy_thread_finished,
+        )
 
     def _on_deploy_progress(self, info: dict):
         self._call_js("onDeployProgress", info or {})
@@ -983,12 +978,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             },
         )
         worker = FixTrainEnvWorker(_REPO_ROOT, parent=self)
-        worker.progress.connect(self._on_fix_train_env_progress)
-        worker.finished_ok.connect(self._on_fix_train_env_ok)
-        worker.failed.connect(self._on_fix_train_env_failed)
-        worker.finished.connect(self._on_fix_train_env_thread_finished)
-        self._fix_train_env_worker = worker
-        worker.start()
+        self._fix_train_env_worker = wire_worker(
+            worker,
+            on_progress=self._on_fix_train_env_progress,
+            on_ok=self._on_fix_train_env_ok,
+            on_failed=self._on_fix_train_env_failed,
+            on_finished=self._on_fix_train_env_thread_finished,
+        )
 
     def cancel_fix_train_env(self):
         killed = request_cancel()
@@ -1098,10 +1094,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         except ValueError as exc:
             QtWidgets.QMessageBox.warning(self, "数据集无效", str(exc))
             return
-        payload = json.dumps(info.to_js_dict(), ensure_ascii=False)
-        self.view.page().runJavaScript(
-            f"if (typeof onTrainDatasetPicked==='function') onTrainDatasetPicked({payload});"
-        )
+        self._call_js("onTrainDatasetPicked", info.to_js_dict())
 
     def save_labels(self):
         """Pull frames from HTML and write sidecar LabelMe/X-AnyLabeling JSON."""
@@ -1136,11 +1129,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             )
             return
         worker = SaveLabelsWorker(frames, parent=self)
-        worker.finished_ok.connect(self._on_save_labels_ok)
-        worker.failed.connect(self._on_save_labels_failed)
-        worker.finished.connect(self._on_save_thread_finished)
-        self._save_worker = worker
-        worker.start()
+        self._save_worker = wire_worker(
+            worker,
+            on_ok=self._on_save_labels_ok,
+            on_failed=self._on_save_labels_failed,
+            on_finished=self._on_save_thread_finished,
+        )
 
     def _on_save_labels_ok(self, result: dict):
         self._call_js("onSaveLabelsResult", result or {})
@@ -1165,27 +1159,23 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 {"ok": False, "message": "正在导出，请稍候…"},
             )
             return
-        self.view.page().runJavaScript(
-            "typeof getSavePayload==='function' ? JSON.stringify(getSavePayload()) : 'null'",
+        fetch_json(
+            self.view.page(),
+            "getSavePayload",
             self._on_export_yolo_payload_json,
+            on_error=lambda msg: self._call_js(
+                "onExportYoloResult", {"ok": False, "message": msg}
+            ),
         )
 
-    def _on_export_yolo_payload_json(self, raw: str | None):
-        if not raw or raw == "null":
+    def _on_export_yolo_payload_json(self, payload):
+        if not payload or not isinstance(payload, dict):
             self._call_js(
                 "onExportYoloResult",
                 {"ok": False, "message": "没有可导出的标注数据"},
             )
             return
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            self._call_js(
-                "onExportYoloResult",
-                {"ok": False, "message": "导出数据解析失败"},
-            )
-            return
-        frames = (payload or {}).get("frames") or []
+        frames = payload.get("frames") or []
         if not frames:
             self._call_js(
                 "onExportYoloResult",
@@ -1194,11 +1184,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             return
         out_dir = default_export_root(_REPO_ROOT)
         worker = ExportYoloWorker(frames, out_dir, parent=self)
-        worker.finished_ok.connect(self._on_export_yolo_ok)
-        worker.failed.connect(self._on_export_yolo_failed)
-        worker.finished.connect(self._on_export_yolo_thread_finished)
-        self._export_yolo_worker = worker
-        worker.start()
+        self._export_yolo_worker = wire_worker(
+            worker,
+            on_ok=self._on_export_yolo_ok,
+            on_failed=self._on_export_yolo_failed,
+            on_finished=self._on_export_yolo_thread_finished,
+        )
 
     def _on_export_yolo_ok(self, result: dict):
         dataset = (result or {}).get("dataset") or {}
@@ -1238,32 +1229,24 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 {"ok": False, "message": "正在推理，请稍候…"},
             )
             return
-        self.view.page().runJavaScript(
-            "typeof getAIInferPayload==='function' ? JSON.stringify(getAIInferPayload()) : 'null'",
+        fetch_json(
+            self.view.page(),
+            "getAIInferPayload",
             self._on_ai_infer_payload_json,
+            on_error=lambda msg: self._call_js(
+                "onAIInferResult", {"ok": False, "message": msg}
+            ),
         )
 
-    def _on_ai_infer_payload_json(self, raw: str | None):
-        if not raw or raw == "null":
+    def _on_ai_infer_payload_json(self, payload):
+        if not payload or not isinstance(payload, dict):
             self._call_js(
                 "onAIInferResult",
                 {"ok": False, "message": "没有可推理的数据"},
             )
             return
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            self._call_js(
-                "onAIInferResult",
-                {"ok": False, "message": "推理参数解析失败"},
-            )
-            return
-        config_file = str((payload or {}).get("config_file") or "").strip()
-        paths = [
-            str(p)
-            for p in ((payload or {}).get("paths") or [])
-            if p
-        ]
+        config_file = str(payload.get("config_file") or "").strip()
+        paths = [str(p) for p in (payload.get("paths") or []) if p]
         if not config_file:
             self._call_js(
                 "onAIInferResult",
@@ -1276,12 +1259,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 {"ok": False, "message": "请先用壳导入本地图像后再预标"},
             )
             return
-        conf = (payload or {}).get("conf")
+        conf = payload.get("conf")
         try:
             conf = float(conf) if conf is not None else 0.5
         except (TypeError, ValueError):
             conf = 0.5
-        replace = bool((payload or {}).get("replace", True))
+        replace = bool(payload.get("replace", True))
         worker = AutoLabelWorker(
             config_file=config_file,
             paths=paths,
@@ -1290,11 +1273,6 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             parent=self,
         )
         worker.status.connect(self._on_ai_status)
-        worker.progress.connect(self._on_ai_progress)
-        worker.finished_ok.connect(self._on_ai_ok)
-        worker.failed.connect(self._on_ai_failed)
-        worker.finished.connect(self._on_ai_thread_finished)
-        self._ai_worker = worker
         self._call_js(
             "onAIInferProgress",
             {
@@ -1304,7 +1282,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 "total": len(paths),
             },
         )
-        worker.start()
+        self._ai_worker = wire_worker(
+            worker,
+            on_progress=self._on_ai_progress,
+            on_ok=self._on_ai_ok,
+            on_failed=self._on_ai_failed,
+            on_finished=self._on_ai_thread_finished,
+        )
 
     def _on_ai_status(self, message: str):
         self._call_js(
@@ -1420,11 +1404,6 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 return
 
             worker = TrainWorker(request, parent=self)
-            worker.progress.connect(self._on_train_progress)
-            worker.finished_ok.connect(self._on_train_finished)
-            worker.failed.connect(self._on_train_failed)
-            worker.finished.connect(self._on_train_thread_finished)
-            self._train_worker = worker
             print(
                 f"[Studio] TrainWorker start epochs={request.epochs} "
                 f"data={request.data_yaml}"
@@ -1436,7 +1415,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 display_name=request.display_name,
                 device=env.train_device,
             )
-            worker.start()
+            self._train_worker = wire_worker(
+                worker,
+                on_progress=self._on_train_progress,
+                on_ok=self._on_train_finished,
+                on_failed=self._on_train_failed,
+                on_finished=self._on_train_thread_finished,
+            )
         except Exception as exc:  # noqa: BLE001
             print(f"[Studio] start_train error: {exc}")
             self._call_js(
