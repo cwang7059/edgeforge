@@ -1,0 +1,785 @@
+/** EdgeAI Studio — 标注页：画布、框/多边形、缩略图、增强 */
+// ================= 序列浏览 & 复制上一张 =================
+function togglePlaySequence() {
+  const btn = document.getElementById('playSeqBtn');
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+    btn.textContent = '▶ 播放';
+  } else {
+    btn.textContent = '⏸ 暂停';
+    playTimer = setInterval(() => {
+      if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1);
+      else selectFrame(0);
+    }, 280);
+  }
+}
+
+function copyPrevFrameBoxes() {
+  if (currentIndex === 0) { showToast('当前已是第 1 张，没有上一张'); return; }
+  const prevBoxes = frames[currentIndex - 1].boxes;
+  if (prevBoxes.length === 0) { showToast('上一张没有标注框可复制'); return; }
+  pushHistory();
+  const cloned = prevBoxes.map((b, idx) => ({ ...b, id: Date.now() + idx, source: '复制上一张' }));
+  frames[currentIndex].boxes.push(...cloned);
+  selectedBoxId = cloned[0].id;
+  renderAll();
+  showToast(`已复制上一张的 ${cloned.length} 个标注框`);
+}
+
+// ================= 画框 / 多边形 / 折线与通用标注逻辑 =================
+const toolHints = { select: '选择/移动 (V)', draw: '画矩形框 (R)', polygon: '多边形分割 (P)', polyline: '折线段 (L)' };
+const shapeTypeName = { rect: '矩形', polygon: '多边形', polyline: '折线' };
+function isRect(b) { return !b.type || b.type === 'rect'; }
+
+/** Percent-space overlay (0–100) so thumb boxes match the main canvas. */
+function thumbBoxesOverlayHtml(boxes, { stroke = 1.2 } = {}) {
+  const list = Array.isArray(boxes) ? boxes : [];
+  if (!list.length) return '';
+  const shapes = list.map(b => {
+    if (!b || b.visible === false) return '';
+    const c = getAnnColor(b);
+    if (isRect(b)) {
+      return `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${c}" fill-opacity="0.28" stroke="${c}" stroke-width="${stroke}" vector-effect="non-scaling-stroke"/>`;
+    }
+    if (!b.points?.length) return '';
+    const pts = b.points.map(p => `${p.x},${p.y}`).join(' ');
+    return b.type === 'polygon'
+      ? `<polygon points="${pts}" fill="${c}" fill-opacity="0.28" stroke="${c}" stroke-width="${stroke}" vector-effect="non-scaling-stroke"/>`
+      : `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="${stroke}" vector-effect="non-scaling-stroke"/>`;
+  }).join('');
+  if (!shapes) return '';
+  return `<svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${shapes}</svg>`;
+}
+
+function thumbMediaHtml(f, { stroke = 1.2 } = {}) {
+  const overlay = thumbBoxesOverlayHtml(f.boxes, { stroke });
+  if (f.imgUrl) {
+    // object-fill + none: percent coords align with main-canvas percentages
+    return `<img src="${f.imgUrl}" class="w-full h-full object-fill" draggable="false"/>${overlay}`;
+  }
+  return `<div class="w-full h-full bg-[#1e2022]"></div>${overlay}`;
+}
+function toolBtnClass(active) {
+  return active
+    ? 'w-8 h-8 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/40 flex items-center justify-center'
+    : 'w-8 h-8 rounded-lg hover:bg-slate-700/40 text-slate-400 flex items-center justify-center';
+}
+
+function setTool(tool) {
+  if (tool !== currentTool) cancelPolyDraft();
+  currentTool = tool;
+  ['select', 'draw', 'polygon', 'polyline'].forEach(t => {
+    const el = document.getElementById(`tool-${t}`);
+    if (el) el.className = toolBtnClass(tool === t);
+  });
+  document.getElementById('imageCanvas').style.cursor = tool === 'select' ? 'default' : 'crosshair';
+  document.getElementById('toolHintText').textContent = toolHints[tool] || tool;
+  document.getElementById('polyHint').classList.toggle('hidden', tool !== 'polygon' && tool !== 'polyline');
+}
+
+function toggleAllBoxes() { hideAllBoxes = !hideAllBoxes; document.getElementById('hideBoxesBtn').textContent = hideAllBoxes ? '👁 显框 (H)' : '👁 隐框 (H)'; renderBoxes(); }
+function changeZoom(d) {
+  zoomLevel = Math.min(3, Math.max(0.35, zoomLevel + d));
+  document.getElementById('canvasStage').style.transform = `scale(${zoomLevel})`;
+  document.getElementById('zoomLabel').textContent = `${Math.round(zoomLevel * 100)}%`;
+}
+function resetZoom() {
+  zoomLevel = 1;
+  changeZoom(0);
+  fitAnnotateCanvas();
+}
+
+/** 按原图比例把画布置为中间区最大直角矩形，避免 letterbox / 圆角裁切影响标注坐标 */
+function fitAnnotateCanvas() {
+  const viewport = document.getElementById('canvasViewport');
+  const canvas = document.getElementById('imageCanvas');
+  const img = document.getElementById('realCanvasImg');
+  if (!viewport || !canvas) return;
+  const maxW = Math.max(240, viewport.clientWidth - 32);
+  const maxH = Math.max(200, viewport.clientHeight - 96);
+  canvas.style.borderRadius = '0';
+  canvas.style.maxWidth = 'none';
+  canvas.style.maxHeight = 'none';
+  const iw = img && !img.classList.contains('hidden') ? (img.naturalWidth || 0) : 0;
+  const ih = img && !img.classList.contains('hidden') ? (img.naturalHeight || 0) : 0;
+  if (iw > 0 && ih > 0) {
+    const scale = Math.min(maxW / iw, maxH / ih);
+    canvas.style.width = `${Math.max(1, Math.round(iw * scale))}px`;
+    canvas.style.height = `${Math.max(1, Math.round(ih * scale))}px`;
+    img.style.objectFit = 'fill';
+    return;
+  }
+  // 空态：给一个较大的直角占位区
+  const w = Math.min(maxW, Math.round(maxH * 4 / 3));
+  const h = Math.min(maxH, Math.round(w * 3 / 4));
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+}
+
+const imageCanvas = document.getElementById('imageCanvas');
+const drawingPreview = document.getElementById('drawingPreview');
+let isDrawing = false, startX = 0, startY = 0, isDraggingBox = false, dragBox = null, dragOffsetX = 0, dragOffsetY = 0;
+let isResizingBox = false, resizeBox = null, resizeHandle = null, resizeStart = null;
+let isDraggingVertex = false, vertexBox = null, vertexIndex = -1, selectedVertexIndex = -1;
+const RESIZE_HANDLES = ['nw','n','ne','e','se','s','sw','w'];
+const MIN_BOX_SIZE = 1.2;
+let polyPoints = [], polyCursor = null;
+
+function getPctCoords(e) {
+  const rect = imageCanvas.getBoundingClientRect();
+  return { x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)), y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)) };
+}
+
+function getLabelColor(name) { return labels.find(l => l.name === name)?.color || '#3b82f6'; }
+function getAnnColor(b) { return b.color || getLabelColor(b.label); }
+function activeLabelColor() { return getLabelColor(activeLabel); }
+
+function setActiveLabelColor(color) {
+  const lbl = labels.find(l => l.name === activeLabel);
+  if (lbl) lbl.color = color;
+  const picker = document.getElementById('activeColorPicker');
+  if (picker) picker.value = color;
+  renderAll();
+}
+
+function setLabelColor(idx, color) {
+  if (!labels[idx]) return;
+  labels[idx].color = color;
+  if (labels[idx].name === activeLabel) {
+    const picker = document.getElementById('activeColorPicker');
+    if (picker) picker.value = color;
+  }
+  renderAll();
+}
+
+function renderColorPalette() {
+  document.getElementById('colorPalette').innerHTML = palette.map(c =>
+    `<button type="button" onclick="setActiveLabelColor('${c}')" class="w-4 h-4 rounded-sm border border-slate-600 hover:scale-110 transition" style="background:${c}" title="${c}"></button>`
+  ).join('');
+}
+
+function cancelPolyDraft() {
+  polyPoints = [];
+  polyCursor = null;
+  document.getElementById('polyDraft').classList.add('hidden');
+  document.getElementById('polyDraft').innerHTML = '';
+}
+
+function updatePolyDraft() {
+  const draft = document.getElementById('polyDraft');
+  const color = activeLabelColor();
+  if (!polyPoints.length) { draft.classList.add('hidden'); draft.innerHTML = ''; return; }
+  draft.classList.remove('hidden');
+  const live = polyCursor ? [...polyPoints, polyCursor] : polyPoints;
+  const pts = live.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+  const closeHint = currentTool === 'polygon' && polyPoints.length >= 3
+    ? `<circle cx="${polyPoints[0].x}" cy="${polyPoints[0].y}" r="1.2" fill="none" stroke="#fff" stroke-width="0.4" stroke-dasharray="0.6 0.4"/>`
+    : '';
+  draft.innerHTML = `
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="0.6" stroke-dasharray="1.2 0.8" vector-effect="non-scaling-stroke"/>
+    ${currentTool === 'polygon' && live.length >= 3 ? `<polygon points="${pts}" fill="${color}" fill-opacity="0.12" stroke="none"/>` : ''}
+    ${polyPoints.map(p => `<circle cx="${p.x}" cy="${p.y}" r="0.9" fill="${color}" stroke="#fff" stroke-width="0.25"/>`).join('')}
+    ${closeHint}`;
+}
+
+function finishPolyDraft() {
+  const minPts = currentTool === 'polygon' ? 3 : 2;
+  if (polyPoints.length < minPts) { showToast(currentTool === 'polygon' ? '多边形至少需要 3 个点' : '折线至少需要 2 个点'); return; }
+  pushHistory();
+  const color = activeLabelColor();
+  const nb = {
+    id: Date.now(),
+    type: currentTool === 'polygon' ? 'polygon' : 'polyline',
+    label: activeLabel,
+    color,
+    conf: null,
+    points: polyPoints.map(p => ({ x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)) })),
+    visible: true,
+    source: '人工绘制'
+  };
+  frames[currentIndex].boxes.push(nb);
+  selectedBoxId = nb.id;
+  cancelPolyDraft();
+  renderAll();
+  showToast(currentTool === 'polygon' ? '已添加多边形分割' : '已添加折线段');
+}
+
+function addPolyPoint(p) {
+  if (currentTool === 'polygon' && polyPoints.length >= 3) {
+    const first = polyPoints[0];
+    const dist = Math.hypot(p.x - first.x, p.y - first.y);
+    if (dist < 2.5) { finishPolyDraft(); return; }
+  }
+  polyPoints.push({ x: p.x, y: p.y });
+  updatePolyDraft();
+}
+
+imageCanvas.addEventListener('mousedown', (e) => {
+  if (e.target.closest('.bbox-item') || e.target.closest('.shape-hit')) return;
+  if (currentTool !== 'select' && !ensureCanAnnotate()) return;
+  const p = getPctCoords(e);
+  if (currentTool === 'draw') {
+  isDrawing = true; startX = p.x; startY = p.y;
+  drawingPreview.style.left = `${startX}%`; drawingPreview.style.top = `${startY}%`;
+  drawingPreview.style.width = '0%'; drawingPreview.style.height = '0%';
+  drawingPreview.classList.remove('hidden');
+  } else if (currentTool === 'polygon' || currentTool === 'polyline') {
+    if (e.detail > 1) return;
+    addPolyPoint(p);
+  }
+});
+
+imageCanvas.addEventListener('dblclick', (e) => {
+  if (currentTool !== 'polygon' && currentTool !== 'polyline') return;
+  e.preventDefault();
+  finishPolyDraft();
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (isDrawing) {
+    const p = getPctCoords(e);
+    drawingPreview.style.left = `${Math.min(startX, p.x)}%`; drawingPreview.style.top = `${Math.min(startY, p.y)}%`;
+    drawingPreview.style.width = `${Math.abs(p.x - startX)}%`; drawingPreview.style.height = `${Math.abs(p.y - startY)}%`;
+  } else if (isDraggingVertex && vertexBox?.points?.[vertexIndex]) {
+    const p = getPctCoords(e);
+    vertexBox.points[vertexIndex] = { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)) };
+    if (vertexBox.source === 'JSON' || vertexBox.source === 'AI预标') vertexBox.source = '人工调整';
+    vertexBox.conf = null;
+    syncPolyDom(vertexBox);
+  } else if (isResizingBox && resizeBox && resizeStart) {
+    applyRectResize(getPctCoords(e));
+    syncRectDom(resizeBox);
+  } else if (isDraggingBox && dragBox && isRect(dragBox)) {
+    const p = getPctCoords(e);
+    dragBox.x = Math.max(0, Math.min(100 - dragBox.w, p.x - dragOffsetX));
+    dragBox.y = Math.max(0, Math.min(100 - dragBox.h, p.y - dragOffsetY));
+    syncRectDom(dragBox);
+  } else if ((currentTool === 'polygon' || currentTool === 'polyline') && polyPoints.length) {
+    polyCursor = getPctCoords(e);
+    updatePolyDraft();
+  }
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (isDrawing) {
+    isDrawing = false; drawingPreview.classList.add('hidden');
+    const p = getPctCoords(e);
+    const w = Math.abs(p.x - startX), h = Math.abs(p.y - startY);
+    if (w > 2 && h > 2) {
+      pushHistory();
+      const nb = {
+        id: Date.now(), type: 'rect', label: activeLabel, color: activeLabelColor(), conf: null,
+        x: Number(Math.min(startX, p.x).toFixed(1)), y: Number(Math.min(startY, p.y).toFixed(1)),
+        w: Number(w.toFixed(1)), h: Number(h.toFixed(1)), visible: true, source: '人工绘制'
+      };
+      frames[currentIndex].boxes.push(nb);
+      selectedBoxId = nb.id;
+      renderAll();
+    }
+  }
+  if (isDraggingVertex) {
+    selectedVertexIndex = vertexIndex;
+    isDraggingVertex = false; vertexBox = null; vertexIndex = -1;
+    renderAll();
+  }
+  if (isResizingBox) {
+    isResizingBox = false; resizeBox = null; resizeHandle = null; resizeStart = null;
+    renderAll();
+  }
+  if (isDraggingBox) { isDraggingBox = false; dragBox = null; renderThumbs(); }
+});
+
+function pushHistory() {
+  if (!frames.length) return;
+  historyStack.push(JSON.stringify(frames[currentIndex].boxes));
+  if (historyStack.length > 20) historyStack.shift();
+}
+function undoAction() {
+  if (polyPoints.length) { cancelPolyDraft(); return; }
+  if (isResizingBox || isDraggingBox || isDraggingVertex) {
+    isResizingBox = false; resizeBox = null; resizeHandle = null; resizeStart = null;
+    isDraggingBox = false; dragBox = null;
+    isDraggingVertex = false; vertexBox = null; vertexIndex = -1;
+  }
+  if (!historyStack.length) return;
+  frames[currentIndex].boxes = JSON.parse(historyStack.pop());
+  renderAll();
+}
+function deleteSelectedBox() {
+  if (deleteSelectedVertex()) return;
+  const f = frames[currentIndex];
+  if (!f) return;
+  if (!selectedBoxId && f.boxes.length) selectedBoxId = f.boxes[f.boxes.length - 1].id;
+  if (!selectedBoxId) return;
+  pushHistory();
+  f.boxes = f.boxes.filter(b => b.id !== selectedBoxId);
+  selectedBoxId = f.boxes[0]?.id || null;
+  selectedVertexIndex = -1;
+  renderAll();
+}
+
+function shapeVisible(b) {
+  const lblObj = labels.find(l => l.name === b.label);
+  const minConf = Number(document.getElementById('confSlider').value);
+  return b.visible && !(lblObj && !lblObj.visible) && !(b.conf !== null && b.conf < minConf);
+}
+
+function renderBoxes() {
+  const layer = document.getElementById('boxesLayer');
+  const shapes = document.getElementById('shapesLayer');
+  if (hideAllBoxes || !frames.length) { layer.innerHTML = ''; shapes.innerHTML = ''; return; }
+  const opacity = Number(document.getElementById('opacitySlider').value);
+  const hexOpacity = Math.round(opacity * 255).toString(16).padStart(2, '0');
+
+  layer.innerHTML = frames[currentIndex].boxes.filter(isRect).map(b => {
+    if (!shapeVisible(b)) return '';
+    const color = getAnnColor(b);
+    const selected = b.id === selectedBoxId;
+    const handles = selected
+      ? RESIZE_HANDLES.map(h => `<div class="bbox-handle ${h}" onmousedown="startResizeBox(event, ${b.id}, '${h}')"></div>`).join('')
+      : '';
+    return `
+      <div data-box-id="${b.id}" onmousedown="startDragBox(event, ${b.id})" class="bbox-item absolute cursor-move ${selected ? 'ring-2 ring-white z-10' : ''}"
+           style="left:${b.x}%; top:${b.y}%; width:${b.w}%; height:${b.h}%; border: 2px solid ${color}; background-color: ${color}${hexOpacity};">
+        <div class="absolute -top-5 -left-0.5 px-1.5 py-0.2 rounded-t text-[10px] font-medium text-white flex items-center gap-1 whitespace-nowrap pointer-events-none" style="background:${color}">
+          <span>${b.conf ? `${b.label} · ${b.conf}` : b.label}</span>
+          <span class="text-[8px] bg-black/25 px-1 rounded">${b.source}</span>
+        </div>
+        ${handles}
+      </div>`;
+  }).join('');
+
+  shapes.innerHTML = frames[currentIndex].boxes.filter(b => b.type === 'polygon' || b.type === 'polyline').map(b => {
+    if (!shapeVisible(b) || !b.points?.length) return '';
+    const color = getAnnColor(b);
+    const isSel = b.id === selectedBoxId;
+    const pts = b.points.map(p => `${p.x},${p.y}`).join(' ');
+    const stroke = isSel ? 'stroke-width="0.9" stroke="#fff" stroke-dasharray="1.2 0.6"' : `stroke-width="0.55" stroke="${color}"`;
+    const labelPt = b.points[0];
+    const vertices = b.points.map((p, i) => {
+      if (isSel) {
+        const active = selectedVertexIndex === i;
+        return `<circle class="poly-vertex" data-vi="${i}" cx="${p.x}" cy="${p.y}" r="${active ? 1.7 : 1.45}" fill="${active ? color : '#fff'}" stroke="${active ? '#fff' : color}" stroke-width="0.5" style="cursor:move;pointer-events:auto" onmousedown="startDragVertex(event, ${b.id}, ${i})"/>`;
+      }
+      if (b.type === 'polyline') {
+        return `<circle cx="${p.x}" cy="${p.y}" r="0.7" fill="${color}" stroke="#fff" stroke-width="0.2" pointer-events="none"/>`;
+      }
+      return '';
+    }).join('');
+    const body = b.type === 'polygon'
+      ? `<polygon points="${pts}" fill="${color}" fill-opacity="${opacity}" ${stroke} vector-effect="non-scaling-stroke" style="cursor:pointer" onmousedown="selectShape(${b.id})" ondblclick="insertPolyVertex(event, ${b.id})"/>`
+      : `<polyline points="${pts}" fill="none" stroke="${isSel ? '#fff' : color}" stroke-width="${isSel ? 0.9 : 0.55}" ${isSel ? 'stroke-dasharray="1.2 0.6"' : ''} vector-effect="non-scaling-stroke" style="cursor:pointer;pointer-events:stroke" onmousedown="selectShape(${b.id})" ondblclick="insertPolyVertex(event, ${b.id})"/>`;
+    return `<g class="shape-hit" data-box-id="${b.id}" style="pointer-events:auto">
+      ${body}
+      ${vertices}
+      <text x="${labelPt.x}" y="${Math.max(2, labelPt.y - 1.5)}" fill="#fff" font-size="2.2" style="paint-order:stroke;stroke:${color};stroke-width:0.6px;pointer-events:none">${b.label}</text>
+    </g>`;
+  }).join('');
+}
+
+function selectShape(id) {
+  if (isDraggingVertex) return;
+  selectedBoxId = id;
+  selectedVertexIndex = -1;
+  renderBoxes();
+  renderObjectsList();
+}
+
+function syncPolyDom(box) {
+  if (!box?.points?.length) return;
+  const g = document.querySelector(`g[data-box-id="${box.id}"]`);
+  if (!g) return;
+  const pts = box.points.map(p => `${p.x},${p.y}`).join(' ');
+  const shape = g.querySelector('polygon, polyline');
+  if (shape) shape.setAttribute('points', pts);
+  g.querySelectorAll('circle.poly-vertex').forEach((c, i) => {
+    const pt = box.points[i];
+    if (!pt) return;
+    c.setAttribute('cx', pt.x);
+    c.setAttribute('cy', pt.y);
+  });
+  const text = g.querySelector('text');
+  if (text && box.points[0]) {
+    text.setAttribute('x', box.points[0].x);
+    text.setAttribute('y', Math.max(2, box.points[0].y - 1.5));
+  }
+}
+
+function startDragVertex(e, boxId, idx) {
+  e.stopPropagation();
+  e.preventDefault();
+  const box = frames[currentIndex]?.boxes.find(b => b.id === boxId);
+  if (!box?.points?.[idx]) return;
+  const needSelect = selectedBoxId !== boxId || selectedVertexIndex !== idx;
+  selectedBoxId = boxId;
+  selectedVertexIndex = idx;
+  if (needSelect) { renderBoxes(); renderObjectsList(); }
+  pushHistory();
+  isDraggingVertex = true;
+  vertexBox = box;
+  vertexIndex = idx;
+}
+
+function insertPolyVertex(e, boxId) {
+  e.stopPropagation();
+  e.preventDefault();
+  const box = frames[currentIndex]?.boxes.find(b => b.id === boxId);
+  if (!box?.points?.length || (box.type !== 'polygon' && box.type !== 'polyline')) return;
+  const p = getPctCoords(e);
+  let bestI = 0, bestD = Infinity;
+  const n = box.points.length;
+  const segs = box.type === 'polygon' ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const a = box.points[i], bpt = box.points[(i + 1) % n];
+    const d = distToSegment(p, a, bpt);
+    if (d < bestD) { bestD = d; bestI = i; }
+  }
+  if (bestD > 4) return;
+  pushHistory();
+  box.points.splice(bestI + 1, 0, { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)) });
+  if (box.source === 'JSON' || box.source === 'AI预标') box.source = '人工调整';
+  box.conf = null;
+  selectedBoxId = boxId;
+  renderAll();
+  showToast('已插入顶点');
+}
+
+function distToSegment(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (!len2) return Math.hypot(p.x - a.x, p.y - a.y);
+  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function deleteSelectedVertex() {
+  const idx = selectedVertexIndex;
+  const box = frames[currentIndex]?.boxes.find(b => b.id === selectedBoxId);
+  if (!box?.points || (box.type !== 'polygon' && box.type !== 'polyline')) return false;
+  if (idx < 0 || !box.points[idx]) return false;
+  const minPts = box.type === 'polygon' ? 3 : 2;
+  if (box.points.length <= minPts) { showToast(box.type === 'polygon' ? '多边形至少保留 3 个点' : '折线至少保留 2 个点'); return true; }
+  pushHistory();
+  box.points.splice(idx, 1);
+  selectedVertexIndex = -1;
+  vertexIndex = -1;
+  if (box.source === 'JSON' || box.source === 'AI预标') box.source = '人工调整';
+  renderAll();
+  return true;
+}
+
+function syncRectDom(box) {
+  if (!box) return;
+  const el = document.querySelector(`.bbox-item[data-box-id="${box.id}"]`);
+  if (!el) return;
+  el.style.left = `${box.x}%`;
+  el.style.top = `${box.y}%`;
+  el.style.width = `${box.w}%`;
+  el.style.height = `${box.h}%`;
+}
+
+function startDragBox(e, boxId) {
+  if (e.target.classList.contains('bbox-handle')) return;
+  e.stopPropagation();
+  const box = frames[currentIndex].boxes.find(b => b.id === boxId);
+  if (!box || !isRect(box)) return;
+  const needSelect = selectedBoxId !== boxId;
+  selectedBoxId = boxId;
+  selectedVertexIndex = -1;
+  if (needSelect) { renderBoxes(); renderObjectsList(); }
+  else renderObjectsList();
+  pushHistory();
+  const p = getPctCoords(e);
+  isDraggingBox = true; dragBox = box; dragOffsetX = p.x - box.x; dragOffsetY = p.y - box.y;
+}
+
+function startResizeBox(e, boxId, handle) {
+  e.stopPropagation(); e.preventDefault();
+  const box = frames[currentIndex]?.boxes.find(b => b.id === boxId);
+  if (!box || !isRect(box)) return;
+  const needSelect = selectedBoxId !== boxId;
+  selectedBoxId = boxId;
+  if (needSelect) { renderBoxes(); renderObjectsList(); }
+  pushHistory();
+  isResizingBox = true;
+  resizeBox = box;
+  resizeHandle = handle;
+  resizeStart = {
+    x: box.x, y: box.y, w: box.w, h: box.h,
+    pointer: getPctCoords(e)
+  };
+}
+
+function applyRectResize(p) {
+  if (!resizeBox || !resizeStart || !resizeHandle) return;
+  const s = resizeStart;
+  let left = s.x, top = s.y, right = s.x + s.w, bottom = s.y + s.h;
+  const h = resizeHandle;
+  if (h.includes('w')) left = Math.max(0, Math.min(right - MIN_BOX_SIZE, p.x));
+  if (h.includes('e')) right = Math.min(100, Math.max(left + MIN_BOX_SIZE, p.x));
+  if (h.includes('n')) top = Math.max(0, Math.min(bottom - MIN_BOX_SIZE, p.y));
+  if (h.includes('s')) bottom = Math.min(100, Math.max(top + MIN_BOX_SIZE, p.y));
+  resizeBox.x = Number(left.toFixed(2));
+  resizeBox.y = Number(top.toFixed(2));
+  resizeBox.w = Number((right - left).toFixed(2));
+  resizeBox.h = Number((bottom - top).toFixed(2));
+  if (resizeBox.source === 'JSON' || resizeBox.source === 'AI预标') resizeBox.source = '人工调整';
+  resizeBox.conf = null;
+}
+
+function changeBoxLabel(id, lbl) {
+  pushHistory();
+  const b = frames[currentIndex].boxes.find(x => x.id === id);
+  if (b) { b.label = lbl; b.color = getLabelColor(lbl); b.source = '人工确认'; b.conf = null; }
+  renderAll();
+}
+function toggleBoxVis(id) { const b = frames[currentIndex].boxes.find(x => x.id === id); if (b) b.visible = !b.visible; renderAll(); }
+function removeBox(id) { pushHistory(); frames[currentIndex].boxes = frames[currentIndex].boxes.filter(x => x.id !== id); renderAll(); }
+
+function renderObjectsList() {
+  const f = frames[currentIndex];
+  if (!f) {
+    document.getElementById('objCountBadge').textContent = '0';
+    document.getElementById('objectsList').innerHTML = `<div class="text-center py-6 text-slate-500">暂无样本，请先导入图片或文件夹</div>`;
+    return;
+  }
+  document.getElementById('objCountBadge').textContent = f.boxes.length;
+  document.getElementById('objectsList').innerHTML = f.boxes.length ? f.boxes.map(b => `
+    <div onclick="selectedBoxId=${b.id}; renderBoxes(); renderObjectsList();" class="theme-subpanel p-2 rounded-lg border flex items-center justify-between cursor-pointer ${b.id===selectedBoxId ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+      <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm" style="background:${getAnnColor(b)}"></span><div><div class="font-medium">${b.label} <span class="text-[10px] text-slate-500">${shapeTypeName[b.type || 'rect'] || ''}</span></div><div class="text-[10px] text-slate-400">${b.source}</div></div></div>
+      <div class="flex gap-1 items-center">
+        <input type="color" value="${getAnnColor(b)}" onclick="event.stopPropagation()" onchange="setAnnColor(${b.id}, this.value)" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="对象颜色">
+        <button onclick="event.stopPropagation(); toggleBoxVis(${b.id})">${b.visible ? '👁' : '🚫'}</button>
+        <button onclick="event.stopPropagation(); removeBox(${b.id})" class="text-rose-400">✕</button>
+      </div>
+    </div>`).join('') : `<div class="text-center py-6 text-slate-500">当前帧暂无标注；可用矩形 / 多边形 / 折线绘制，或按 C 复制上一帧</div>`;
+}
+
+function setAnnColor(id, color) {
+  const b = frames[currentIndex].boxes.find(x => x.id === id);
+  if (!b) return;
+  pushHistory();
+  b.color = color;
+  renderAll();
+}
+
+function renderLabelsList() {
+  document.getElementById('lblCountBadge').textContent = labels.length;
+  const hint = document.getElementById('activeLabelHint');
+  if (!labels.length) {
+    activeLabel = '';
+    hint.textContent = '未设置';
+    hint.style.color = '#64748b';
+    document.getElementById('labelsList').innerHTML =
+      `<div class="text-center py-6 text-slate-500">暂无标签，请在下方添加后开始标注</div>`;
+    return;
+  }
+  if (!activeLabel || !labels.some(l => l.name === activeLabel)) activeLabel = labels[0].name;
+  hint.textContent = activeLabel;
+  const activeColor = activeLabelColor();
+  const picker = document.getElementById('activeColorPicker');
+  if (picker) picker.value = activeColor;
+  hint.style.color = activeColor;
+  document.getElementById('labelsList').innerHTML = labels.map((l, idx) => `
+    <div onclick="activeLabel='${l.name}'; renderLabelsList();" class="theme-subpanel flex items-center justify-between p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+      <div class="flex items-center gap-2">
+        <input type="color" value="${l.color}" onclick="event.stopPropagation()" onchange="setLabelColor(${idx}, this.value)" class="w-6 h-6 rounded cursor-pointer border border-slate-600 bg-transparent p-0" title="标签颜色">
+        <span class="font-medium">${l.name}</span>
+      </div>
+      <button onclick="event.stopPropagation(); labels[${idx}].visible=!labels[${idx}].visible; renderAll();">${l.visible ? '👁' : '🚫'}</button>
+    </div>`).join('');
+}
+
+function ensureCanAnnotate() {
+  if (!frames.length) { showToast('请先导入图片或文件夹'); return false; }
+  if (!activeLabel) { showToast('请先在标签库添加标签'); return false; }
+  return true;
+}
+
+function addNewLabel() {
+  const inp = document.getElementById('newLabelInput'), name = inp.value.trim();
+  if (!name || labels.some(l => l.name === name)) return;
+  const color = document.getElementById('newLabelColor')?.value || palette[labels.length % palette.length];
+  labels.push({ name, color, visible: true });
+  activeLabel = name; inp.value = '';
+  renderLabelsList();
+}
+
+function saveFrameNote(v) { if (frames[currentIndex]) frames[currentIndex].note = v; }
+function saveFrameVlm(v) { if (frames[currentIndex]) frames[currentIndex].vlmText = v; }
+function generateVLMText() {
+  const f = frames[currentIndex];
+  if (!f) return;
+  const names = [...new Set(f.boxes.map(b => b.label))].join('、') || '无明显目标';
+  f.vlmText = `低照度端侧监控场景（${f.shortName}），画面包含：${names}（共 ${f.boxes.length} 个实例）。`;
+  document.getElementById('frameVlmInput').value = f.vlmText;
+}
+
+function renderThumbs() {
+  const filtered = frames.filter(f => currentFilter === 'all' || f.status === currentFilter);
+  document.getElementById('thumbList').innerHTML = filtered.map(f => {
+    const idx = frames.indexOf(f), isActive = idx === currentIndex;
+    const badge = f.status === 'pass'
+      ? '<span title="质检合格" class="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px]">✓</span>'
+      : f.status === 'reject'
+        ? '<span title="质检不合格" class="w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center text-[9px]">✕</span>'
+        : '<span title="未验收" class="w-2.5 h-2.5 rounded-full bg-slate-500/80"></span>';
+    return `
+      <div id="thumb-${idx}" onclick="selectFrame(${idx})" title="${f.fullName}" class="relative rounded-lg overflow-hidden cursor-pointer border-2 ${isActive ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-slate-800'}">
+        <div class="relative aspect-[4/3] bg-[#1e2022]">${thumbMediaHtml(f, { stroke: 1.4 })}
+          <div class="absolute top-1 left-1 px-1 rounded bg-black/65 text-[9px] font-mono text-slate-200 z-[1]">#${String(f.id).padStart(2,'0')} · ${f.boxes.length}框</div>
+          <div class="absolute top-1 right-1 z-[1]">${badge}</div>
+          <div class="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/90 to-transparent z-[1]"><span class="font-mono text-[10px] text-slate-200">${f.shortName}</span></div>
+        </div>
+      </div>`;
+  }).join('');
+
+  const nPass = frames.filter(f => f.status === 'pass').length;
+  const nReject = frames.filter(f => f.status === 'reject').length;
+  const nPending = frames.filter(f => f.status !== 'pass' && f.status !== 'reject').length;
+  const verified = nPass + nReject;
+  document.getElementById('progressText').textContent = `${verified}/${frames.length}`;
+  document.getElementById('progressBar').style.width = `${frames.length ? (verified/frames.length)*100 : 0}%`;
+  const qcStat = document.getElementById('qcStatusStat');
+  if (qcStat) qcStat.textContent = `合格 ${nPass} · 不合格 ${nReject} · 未验收 ${nPending}`;
+  document.getElementById('pageIndicator').textContent = frames.length ? `${currentIndex + 1} / ${frames.length}` : '0 / 0';
+  document.getElementById('currentFilePath').textContent = frames[currentIndex]?.fullName || '未导入样本';
+  syncStatusButtons();
+}
+
+function selectFrame(idx) {
+  cancelPolyDraft();
+  const realImg = document.getElementById('realCanvasImg');
+  const empty = document.getElementById('canvasEmptyState');
+  const canvas = document.getElementById('imageCanvas');
+  if (!frames.length) {
+    currentIndex = 0;
+    selectedBoxId = null;
+    selectedVertexIndex = -1;
+    historyStack = [];
+    realImg.classList.add('hidden');
+    realImg.removeAttribute('src');
+    empty.classList.remove('hidden');
+    canvas.classList.remove('border', 'border-slate-800', 'shadow-2xl', 'rounded-xl');
+    canvas.style.borderRadius = '0';
+    fitAnnotateCanvas();
+    document.getElementById('frameNoteInput').value = '';
+    document.getElementById('frameVlmInput').value = '';
+    renderAll();
+    return;
+  }
+  currentIndex = Math.max(0, Math.min(idx, frames.length - 1));
+  const f = frames[currentIndex];
+  selectedBoxId = f.boxes[0]?.id || null;
+  selectedVertexIndex = -1;
+  historyStack = [];
+  // 直角、无阴影：原始像素按比例铺满，不套「卡片倒角」
+  canvas.classList.remove('rounded-xl', 'shadow-2xl');
+  canvas.style.borderRadius = '0';
+  canvas.classList.add('bg-[#090D14]');
+  if (f.imgUrl) {
+    empty.classList.add('hidden');
+    const applyFit = () => {
+      realImg.classList.remove('hidden');
+      fitAnnotateCanvas();
+    };
+    if (realImg.src === f.imgUrl && realImg.complete && realImg.naturalWidth) {
+      applyFit();
+    } else {
+      realImg.onload = applyFit;
+      realImg.onerror = () => {
+        realImg.classList.add('hidden');
+        empty.classList.remove('hidden');
+        fitAnnotateCanvas();
+      };
+      realImg.src = f.imgUrl;
+      if (realImg.complete && realImg.naturalWidth) applyFit();
+    }
+  } else {
+    realImg.classList.add('hidden');
+    realImg.removeAttribute('src');
+    empty.classList.remove('hidden');
+    fitAnnotateCanvas();
+  }
+  document.getElementById('frameNoteInput').value = f.note || '';
+  document.getElementById('frameVlmInput').value = f.vlmText || '';
+  renderAll();
+  document.getElementById(`thumb-${currentIndex}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function renderAll() {
+  renderBoxes(); renderObjectsList(); renderLabelsList(); renderThumbs();
+  const ds = document.getElementById('page-dataset');
+  if (ds && !ds.classList.contains('hidden')) renderDatasetGrid();
+}
+function prevImage() { if (currentIndex > 0) selectFrame(currentIndex - 1); }
+function nextImage() { if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1); }
+function setStatus(s) {
+  if (!frames.length) return;
+  const next = (s === 'pass' || s === 'reject') ? s : 'pending';
+  frames[currentIndex].status = next;
+  renderThumbs();
+  const tip = next === 'pass' ? '已标记：合格' : next === 'reject' ? '已标记：不合格' : '已标记：未验收';
+  showToast(tip);
+}
+function syncStatusButtons() {
+  const s = frames[currentIndex]?.status || 'pending';
+  const pending = document.getElementById('status-pending');
+  const pass = document.getElementById('status-pass');
+  const reject = document.getElementById('status-reject');
+  if (pending) pending.className = `px-2 py-1 rounded-md ${s === 'pending' ? 'bg-slate-700 text-white font-medium' : 'text-slate-400 hover:text-white'}`;
+  if (pass) pass.className = `px-2 py-1 rounded-md ${s === 'pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-emerald-400'}`;
+  if (reject) reject.className = `px-2 py-1 rounded-md ${s === 'reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-rose-400'}`;
+}
+function setFilter(flt) {
+  currentFilter = flt;
+  ['all','pending','pass','reject'].forEach(k => document.getElementById(`flt-${k}`).className = k===flt ? 'py-1 rounded bg-slate-700 text-white' : 'py-1 rounded text-slate-400');
+  renderThumbs();
+}
+function toggleDockSide() {
+  const p = document.getElementById('filmstripPanel'), btn = document.getElementById('dockToggleBtn');
+  if (dockSide === 'left') {
+    dockSide = 'right';
+    p.classList.replace('order-2', 'order-4');
+    p.classList.add('dock-right');
+    btn.textContent = '帧列：右侧 ⇄';
+  } else {
+    dockSide = 'left';
+    p.classList.replace('order-4', 'order-2');
+    p.classList.remove('dock-right');
+    btn.textContent = '帧列：左侧 ⇄';
+  }
+}
+function toggleFilmstrip() {
+  const panel = document.getElementById('filmstripPanel');
+  const hidden = panel.classList.toggle('hidden');
+  document.getElementById('collapseThumbBtn').textContent = hidden ? '展开' : '收起';
+  const g = document.getElementById('annotateGutterFilm');
+  if (g) g.classList.toggle('hidden', hidden);
+}
+function toggleEnhancePanel() { document.getElementById('enhancePanel').classList.toggle('hidden'); }
+function applyFilters() {
+  let b = Number(document.getElementById('brightSlider').value), c = Number(document.getElementById('contrastSlider').value);
+  document.getElementById('brightVal').textContent = b.toFixed(2); document.getElementById('contrastVal').textContent = c.toFixed(2);
+  document.getElementById('opacityVal').textContent = `${Math.round(Number(document.getElementById('opacitySlider').value)*100)}%`;
+  if (document.getElementById('claheToggle').checked) { b *= 1.2; c *= 1.45; }
+  const f = `brightness(${b}) contrast(${c}) ${document.getElementById('thermalToggle').checked ? 'sepia(1) hue-rotate(180deg) saturate(3)' : ''}`;
+  document.getElementById('realCanvasImg').style.filter = f;
+  renderBoxes();
+}
+function resetEnhance() { document.getElementById('brightSlider').value=1; document.getElementById('contrastSlider').value=1; document.getElementById('opacitySlider').value=0.22; document.getElementById('claheToggle').checked=false; document.getElementById('thermalToggle').checked=false; applyFilters(); }
+function toggleGrid() { document.getElementById('gridOverlay').classList.toggle('hidden'); }
+function updateConf(v) { document.getElementById('confVal').textContent = Number(v).toFixed(2); renderBoxes(); }
+function switchRightTab(t) { ['objects','labels','vlm'].forEach(x => { document.getElementById(`panel-${x}`).classList.toggle('hidden', x!==t); document.getElementById(`tab-${x}`).className = x===t ? 'flex-1 py-2.5 text-center font-medium text-blue-400 border-b-2 border-blue-500' : 'flex-1 py-2.5 text-center font-medium text-slate-400'; }); }
+
+function handleLocalFiles(fileList, isFolder) {
+  const imgs = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+  if (!imgs.length) return showToast('未检测到图片文件');
+  const mode = document.getElementById('importMode').value, base = mode==='append' ? frames.length : 0;
+  const added = imgs.map((f, i) => ({ id: base+i+1, shortName: f.name.slice(0,10), fullName: f.webkitRelativePath||f.name, status:'pending', imgUrl: URL.createObjectURL(f), vlmText:'', note:'', boxes:[] }));
+  frames = mode==='replace' ? added : frames.concat(added);
+  if (mode==='replace') currentIndex = 0;
+  closeModal('importModal'); selectFrame(currentIndex); renderDatasetGrid(); showToast(`成功导入 ${imgs.length} 张图像`);
+}

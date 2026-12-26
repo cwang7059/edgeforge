@@ -1,0 +1,359 @@
+/** EdgeAI Studio — 共享：状态、桥接、Toast、StudioUI、导航、导入回写 */
+const palette = ['#6366f1', '#f43f5e', '#10b981', '#f59e0b', '#06b6d4', '#a855f7'];
+// 无默认假标签 / 假样本：导入后自行添加
+let labels = [];
+let activeLabel = '';
+let frames = [];
+
+let devices = [];
+let _deployBusy = false;
+let _probeDeviceId = null;
+
+let currentIndex = 0, selectedBoxId = null, currentTool = 'draw', hideAllBoxes = false, zoomLevel = 1;
+let currentFilter = 'all', dockSide = 'left', historyStack = [], playTimer = null;
+
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+function openImportModal() { document.getElementById('importModal').classList.remove('hidden'); }
+let _studioBridgeFrame = null;
+function studioBridge(url) {
+  // 加时间戳：同一 studio:// 连续点击也能再次触发
+  // 优先主框架 location（部分 Qt WebEngine 对 iframe 自定义协议拦截不全）
+  const u = String(url || '');
+  const sep = u.includes('?') ? '&' : '?';
+  const full = u + sep + '_ts=' + Date.now();
+  try {
+    window.location.href = full;
+  } catch (err) {
+    console.warn('[studioBridge] location failed', err);
+  }
+  try {
+    if (!_studioBridgeFrame) {
+      _studioBridgeFrame = document.createElement('iframe');
+      _studioBridgeFrame.setAttribute('aria-hidden', 'true');
+      _studioBridgeFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px';
+      document.body.appendChild(_studioBridgeFrame);
+    }
+    _studioBridgeFrame.src = full;
+  } catch (err2) {
+    console.warn('[studioBridge] iframe failed', err2);
+  }
+}
+function beginImportWaiting(detail) {
+  showImportProgress({ total: 1 });
+  StudioUI.setProgress(_importProgressRefs, {
+    title: '准备导入',
+    count: '—',
+    percent: 8,
+    pctText: '…',
+    detail: detail || '请在系统对话框中选择…'
+  });
+}
+function studioImportImages() {
+  const mode = document.getElementById('importMode')?.value || 'replace';
+  closeModal('importModal');
+  beginImportWaiting('请选择要导入的图片…');
+  studioBridge('studio://import-images?mode=' + encodeURIComponent(mode));
+}
+function studioImportFolder() {
+  closeModal('importModal');
+  beginImportWaiting('请选择图片文件夹…');
+  studioBridge('studio://import-folder');
+}
+function studioImportVideo() {
+  const mode = document.getElementById('importMode')?.value || 'replace';
+  closeModal('importModal');
+  if (location.protocol !== 'file:') {
+    showToast('请在桌面壳中导入视频并抽帧');
+    return;
+  }
+  beginImportWaiting('请选择视频文件…');
+  studioBridge('studio://import-video?mode=' + encodeURIComponent(mode));
+}
+function openExportModal() { document.getElementById('exportModal').classList.remove('hidden'); }
+function openAIModal() {
+  document.getElementById('aiModal').classList.remove('hidden');
+  const st = document.getElementById('aiInferStatus');
+  if (st) st.textContent = '正在拉取 AnyLabeling 模型列表…';
+  studioBridge('studio://ai-models');
+}
+function openShortcutModal() { document.getElementById('shortcutModal').classList.remove('hidden'); }
+function toggleTheme() {
+  document.body.classList.toggle('light-theme');
+  const light = document.body.classList.contains('light-theme');
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) btn.title = light ? '切换为深色主题' : '切换为浅色主题';
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  setTimeout(() => t.classList.add('hidden'), 2600);
+}
+
+/** Shared busy / progress helpers — import · train · deploy · AI */
+const StudioUI = {
+  el(idOrEl) {
+    if (!idOrEl) return null;
+    return typeof idOrEl === 'string' ? document.getElementById(idOrEl) : idOrEl;
+  },
+  setBusy(btn, busy, opts) {
+    const el = this.el(btn);
+    if (!el) return null;
+    const on = !!busy;
+    const o = opts || {};
+    const dim = on || !!o.dim;
+    if (!o.softOnly) el.disabled = on;
+    el.classList.toggle('opacity-60', dim);
+    if (o.cursor !== false) el.classList.toggle('cursor-not-allowed', dim);
+    if (o.label != null) el.textContent = o.label;
+    if (o.title != null) el.title = o.title;
+    return el;
+  },
+  setProgress(refs, state) {
+    const r = refs || {};
+    const s = state || {};
+    const wrap = this.el(r.wrap);
+    if (wrap && s.show != null) wrap.classList.toggle('hidden', !s.show);
+    if (s.percent != null && Number.isFinite(Number(s.percent))) {
+      const p = Math.max(0, Math.min(100, Math.round(Number(s.percent))));
+      const bar = this.el(r.bar);
+      const pct = this.el(r.pct);
+      const w = `${p}%`;
+      if (bar && bar.style.width !== w) bar.style.width = w;
+      if (pct && s.pctText == null && pct.textContent !== w) pct.textContent = w;
+    }
+    if (s.pctText != null) {
+      const pct = this.el(r.pct);
+      if (pct) pct.textContent = s.pctText;
+    }
+    if (s.detail != null) {
+      const detail = this.el(r.detail);
+      if (detail && detail.textContent !== s.detail) detail.textContent = s.detail;
+    }
+    if (s.title != null) {
+      const title = this.el(r.title);
+      if (title && title.textContent !== s.title) title.textContent = s.title;
+    }
+    if (s.count != null) {
+      const count = this.el(r.count);
+      if (count && count.textContent !== s.count) count.textContent = s.count;
+    }
+    if (s.label != null) {
+      const label = this.el(r.label);
+      if (label && label.textContent !== s.label) label.textContent = s.label;
+    }
+    return this;
+  }
+};
+
+const _importProgressRefs = {
+  wrap: 'importProgressModal',
+  bar: 'importProgressBar',
+  pct: 'importProgressPct',
+  detail: 'importProgressDetail',
+  title: 'importProgressTitle',
+  count: 'importProgressCount'
+};
+const _aiProgressRefs = {
+  wrap: 'aiProgressWrap',
+  bar: 'aiProgressBar',
+  pct: 'aiProgressPct',
+  label: 'aiProgressLabel'
+};
+const _trainFixProgressRefs = {
+  wrap: 'trainFixProgressWrap',
+  bar: 'trainFixProgressBar',
+  pct: 'trainFixProgressPct',
+  label: 'trainFixProgressLabel'
+};
+const _trainProgressRefs = {
+  bar: 'trainProgressBar'
+};
+const _deployProgressRefs = {
+  wrap: 'deployProgressCard',
+  bar: 'deployBar',
+  pct: 'deployPercent',
+  detail: 'deployStepText'
+};
+
+let _importProgressShown = false;
+
+function showImportProgress(info) {
+  const total = Number((info && info.total) || 0);
+  const dot = document.getElementById('importProgressDot');
+  StudioUI.setProgress(_importProgressRefs, {
+    show: true,
+    title: '正在导入 / 抽帧',
+    count: `0 / ${total}`,
+    percent: 0,
+    detail: '准备中…'
+  });
+  if (dot && (dot.className.indexOf('bg-blue-500') < 0 || !_importProgressShown)) {
+    dot.className = 'w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0';
+  }
+  _importProgressShown = true;
+}
+
+function hideImportProgress() {
+  StudioUI.setProgress(_importProgressRefs, { show: false });
+  _importProgressShown = false;
+}
+
+function onImportProgress(info) {
+  if (!info) return;
+  const status = info.status || 'progress';
+  const total = Math.max(0, Number(info.total) || 0);
+  const current = Math.max(0, Number(info.current) || 0);
+  if (status === 'start') {
+    if (total <= 0) { hideImportProgress(); return; }
+    // 已在显示时只更新总数，避免整面板重置造成闪烁
+    if (_importProgressShown) {
+      StudioUI.setProgress(_importProgressRefs, {
+        count: `0 / ${total}`,
+        title: '正在导入素材'
+      });
+      return;
+    }
+    showImportProgress({ total, mode: info.mode });
+    return;
+  }
+  if (status === 'done' || status === 'error') {
+    const dot = document.getElementById('importProgressDot');
+    if (status === 'done') {
+      StudioUI.setProgress(_importProgressRefs, {
+        title: '导入完成',
+        percent: 100,
+        count: `${total} / ${total}`
+      });
+      if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
+    } else {
+      StudioUI.setProgress(_importProgressRefs, {
+        title: '导入失败',
+        detail: info.message || '导入过程出错'
+      });
+      if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
+    }
+    return;
+  }
+  const modal = document.getElementById('importProgressModal');
+  if (modal && modal.classList.contains('hidden') && total > 0) showImportProgress({ total });
+  const pct = total ? Math.min(100, Math.round((current / total) * 100)) : 0;
+  const name = info.name || '';
+  const phase = info.phase || 'image';
+  const labeled = Number(info.labeled) || 0;
+  let detail;
+  if (info.message) detail = info.message;
+  else if (phase === 'video') detail = `视频抽帧 · ${name}` + (labeled ? ` · 已存 ${labeled} 张` : '');
+  else if (phase === 'scan') detail = `扫描文件夹 · ${name}`;
+  else if (phase === 'json') detail = `读取标注 · ${name}`;
+  else detail = `加载图像 · ${name}`;
+  if (!info.message && labeled > 0 && phase !== 'video' && phase !== 'scan') detail += ` · 已标注 ${labeled}`;
+  let title = '正在导入素材';
+  if (phase === 'video') title = '正在视频抽帧';
+  else if (phase === 'scan') title = '正在扫描文件夹';
+  else if (phase === 'json') title = '正在读取标注';
+  StudioUI.setProgress(_importProgressRefs, {
+    count: `${current} / ${total}`,
+    percent: pct,
+    title,
+    detail: detail || '处理中…'
+  });
+}
+
+// 始终使用本页 HTML 界面；标注能力由壳在后台对接
+function switchPage(pageId, fromShell, opts) {
+  const skipRender = !!(opts && opts.skipRender);
+  if (playTimer) togglePlaySequence();
+  ['dataset', 'annotate', 'train', 'deploy'].forEach(p => {
+    const el = document.getElementById(`page-${p}`);
+    const on = p === pageId;
+    el.classList.toggle('hidden', !on);
+    el.classList.toggle('flex', on);
+    const nav = document.getElementById(`nav-${p}`);
+    if (!nav) return;
+    nav.className = p === pageId
+      ? 'px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium shadow-sm transition cursor-pointer whitespace-nowrap'
+      : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap flex items-center gap-1';
+  });
+  // 底栏快捷键仅标注页有意义（须去掉 sm:flex，否则仍会显示）
+  const hintEl = document.getElementById('annotateFooterHints');
+  if (hintEl) {
+    hintEl.className = pageId === 'annotate'
+      ? 'hidden sm:flex items-center gap-3'
+      : 'hidden';
+  }
+  if (skipRender) return;
+  if (pageId === 'dataset') renderDatasetGrid();
+  if (pageId === 'annotate') {
+    initAnnotateSplit();
+    renderThumbs();
+    renderAll();
+    requestAnimationFrame(() => fitAnnotateCanvas());
+  }
+  if (pageId === 'train') {
+    initTrainSplit();
+    refreshGpuEnv();
+  }
+  if (pageId === 'deploy') { syncDeployArtifactUI(); loadDevicesFromShell(); renderDevices(); }
+}
+
+// 壳导入图片/文件夹后回写到本页队列并进入标注页（附带同名 JSON 标注）
+function mergeImportedLabels(names, silent) {
+  const list = Array.isArray(names) ? names : [];
+  list.forEach(name => {
+    const n = String(name || '').trim();
+    if (!n || labels.some(l => l.name === n)) return;
+    labels.push({ name: n, color: palette[labels.length % palette.length], visible: true });
+  });
+  if (!activeLabel && labels.length) activeLabel = labels[0].name;
+  if (!silent) renderLabelsList();
+}
+
+function onStudioImagesImported(payload) {
+  const mode = (payload && payload.mode) || 'replace';
+  const files = (payload && payload.files) || [];
+  const base = mode === 'append' ? frames.length : 0;
+  if (mode !== 'append') labels = [];
+  const labelNames = [...(payload && payload.labels || [])];
+  const added = files.map((f, i) => {
+    const boxes = Array.isArray(f.boxes) ? f.boxes : [];
+    boxes.forEach(b => { if (b && b.label) labelNames.push(b.label); });
+    return {
+      id: base + i + 1,
+      shortName: String(f.name || '').slice(0, 12) || `img_${base + i + 1}`,
+      fullName: f.name || f.path || `image_${base + i + 1}`,
+      // 质检状态只认 JSON.checked；有框 ≠ 合格
+      status: (f.status === 'pass' || f.status === 'reject' || f.status === 'pending')
+        ? f.status
+        : 'pending',
+      imgUrl: f.url || '',
+      path: f.path || '',
+      vlmText: '',
+      note: '',
+      boxes
+    };
+  });
+  mergeImportedLabels(labelNames, true);
+  if (!added.length) {
+    hideImportProgress();
+    showToast('未导入到图像');
+    return;
+  }
+  frames = mode === 'append' ? frames.concat(added) : added;
+  currentIndex = mode === 'append' ? Math.min(currentIndex, frames.length - 1) : 0;
+  if (mode !== 'append') currentIndex = 0;
+  // 先铺好标注页内容，再关进度层，避免「空白闪一下」
+  switchPage('annotate', true, { skipRender: true });
+  selectFrame(currentIndex);
+  const labeled = added.filter(f => f.boxes.length).length;
+  const toastMsg = labeled
+    ? `已导入 ${added.length} 张图像，其中 ${labeled} 张加载了 JSON 标注`
+    : `已导入 ${added.length} 张图像（未找到同名 JSON）`;
+  requestAnimationFrame(() => {
+    hideImportProgress();
+    showToast(toastMsg);
+    // 数据集页不在前台，延后填网格，避免与标注首屏抢一次重排
+    setTimeout(() => { try { renderDatasetGrid(); } catch (_) {} }, 0);
+  });
+}
