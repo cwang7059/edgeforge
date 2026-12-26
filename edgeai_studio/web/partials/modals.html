@@ -284,7 +284,8 @@
       <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">完成 / 取消折点绘制</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Enter / Esc</kbd></div>
       <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">复制上一张框</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">C</kbd></div>
       <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">AI 预标注</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">M</kbd></div>
-      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">播放/暂停样本浏览</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Space</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">播放/暂停（点按）；按住拖动画布</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Space</kbd></div>
+      <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">平移画布</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">中键 / Alt+拖 / V空白拖</kbd></div>
       <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">隐藏/显示框</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">H</kbd></div>
       <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">删框 / 撤销</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Del / Ctrl+Z</kbd></div>
       <div class="flex justify-between items-center gap-3"><span class="theme-text-muted">保存标注 JSON</span><kbd class="shortcut-key shrink-0 px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+S</kbd></div>
@@ -298,7 +299,7 @@
 
   <footer class="theme-subpanel h-6 bg-[#0F1623] border-t border-slate-800 px-4 flex items-center justify-between text-[11px] text-slate-400 shrink-0">
     <div class="flex items-center gap-4"><span class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>RKNN-Edge-Det v2.1</span><span id="currentFilePath" class="truncate max-w-md text-slate-500">未导入样本</span></div>
-    <div id="annotateFooterHints" class="hidden"><span>R:画框</span><span>P:多边形</span><span>L:折线</span><span>M:AI预标</span><span>C:复制上帧</span><span>Space:播放</span><span>A/D:切帧</span></div>
+    <div id="annotateFooterHints" class="hidden"><span>R:画框</span><span>P:多边形</span><span>L:折线</span><span>M:AI预标</span><span>C:复制上帧</span><span>Space:播放/拖移</span><span>中键:平移</span><span>A/D:切帧</span></div>
   </footer>
 
   <div id="toast" class="hidden fixed bottom-12 left-1/2 -translate-x-1/2 bg-slate-800 border border-blue-500/40 text-white px-4 py-2.5 rounded-lg shadow-2xl z-[80] text-[12px] max-w-[min(90vw,28rem)] text-center"></div>

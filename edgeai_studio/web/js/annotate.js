@@ -28,7 +28,12 @@ function copyPrevFrameBoxes() {
 }
 
 // ================= 画框 / 多边形 / 折线与通用标注逻辑 =================
-const toolHints = { select: '选择/移动 (V)', draw: '画矩形框 (R)', polygon: '多边形分割 (P)', polyline: '折线段 (L)' };
+const toolHints = {
+  select: '选择框 / 拖空白平移画布 (V)',
+  draw: '画矩形框 (R)',
+  polygon: '多边形分割 (P)',
+  polyline: '折线段 (L)',
+};
 const shapeTypeName = { rect: '矩形', polygon: '多边形', polyline: '折线' };
 function isRect(b) { return !b.type || b.type === 'rect'; }
 
@@ -84,15 +89,66 @@ function toggleAllBoxes() {
   if (btn) btn.textContent = hideAllBoxes ? '👁 显框' : '👁 隐框';
   renderBoxes();
 }
+let canvasPanX = 0;
+let canvasPanY = 0;
+let isPanningCanvas = false;
+let panStartClientX = 0;
+let panStartClientY = 0;
+let panOriginX = 0;
+let panOriginY = 0;
+let spacePanHeld = false;
+let spaceDidPan = false;
+
+function applyCanvasTransform() {
+  const stage = document.getElementById('canvasStage');
+  if (!stage) return;
+  stage.style.transform = `translate(${canvasPanX}px, ${canvasPanY}px) scale(${zoomLevel})`;
+  const zl = document.getElementById('zoomLabel');
+  if (zl) zl.textContent = `${Math.round(zoomLevel * 100)}%`;
+}
+
 function changeZoom(d) {
   zoomLevel = Math.min(3, Math.max(0.35, zoomLevel + d));
-  document.getElementById('canvasStage').style.transform = `scale(${zoomLevel})`;
-  document.getElementById('zoomLabel').textContent = `${Math.round(zoomLevel * 100)}%`;
+  applyCanvasTransform();
 }
+
 function resetZoom() {
   zoomLevel = 1;
-  changeZoom(0);
+  canvasPanX = 0;
+  canvasPanY = 0;
+  applyCanvasTransform();
   fitAnnotateCanvas();
+}
+
+function beginCanvasPan(e) {
+  isPanningCanvas = true;
+  spaceDidPan = !!spacePanHeld;
+  panStartClientX = e.clientX;
+  panStartClientY = e.clientY;
+  panOriginX = canvasPanX;
+  panOriginY = canvasPanY;
+  const vp = document.getElementById('canvasViewport');
+  if (vp) vp.style.cursor = 'grabbing';
+  e.preventDefault();
+}
+
+function endCanvasPan() {
+  if (!isPanningCanvas) return;
+  isPanningCanvas = false;
+  const vp = document.getElementById('canvasViewport');
+  if (vp) vp.style.cursor = spacePanHeld ? 'grab' : '';
+}
+
+function _canStartCanvasPan(e, target) {
+  if (e.button === 1) return true; // 中键
+  if (e.button !== 0) return false;
+  if (e.altKey || spacePanHeld) return true;
+  // 选择工具：在空白处拖动画布
+  if (currentTool !== 'select') return false;
+  if (target && (target.closest('.bbox-item') || target.closest('.shape-hit') || target.closest('.bbox-handle'))) {
+    return false;
+  }
+  return true;
 }
 
 /** 按原图比例把画布置为中间区最大直角矩形，避免 letterbox / 圆角裁切影响标注坐标 */
@@ -308,6 +364,10 @@ function addPolyPoint(p) {
 }
 
 imageCanvas.addEventListener('mousedown', (e) => {
+  if (_canStartCanvasPan(e, e.target)) {
+    beginCanvasPan(e);
+    return;
+  }
   if (e.target.closest('.bbox-item') || e.target.closest('.shape-hit')) return;
   if (currentTool !== 'select' && !ensureCanAnnotate()) return;
   const p = getPctCoords(e);
@@ -322,6 +382,20 @@ imageCanvas.addEventListener('mousedown', (e) => {
   }
 });
 
+(function _bindCanvasViewportPan() {
+  const vp = document.getElementById('canvasViewport');
+  if (!vp) return;
+  vp.addEventListener('mousedown', (e) => {
+    // 点在画布外的视口空白处也可平移
+    if (e.target === imageCanvas || imageCanvas.contains(e.target)) return;
+    if (!_canStartCanvasPan(e, e.target)) return;
+    beginCanvasPan(e);
+  });
+  vp.addEventListener('auxclick', (e) => {
+    if (e.button === 1) e.preventDefault(); // 避免中键自动滚动
+  });
+})();
+
 imageCanvas.addEventListener('dblclick', (e) => {
   if (currentTool !== 'polygon' && currentTool !== 'polyline') return;
   e.preventDefault();
@@ -329,6 +403,15 @@ imageCanvas.addEventListener('dblclick', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
+  if (isPanningCanvas) {
+    canvasPanX = panOriginX + (e.clientX - panStartClientX);
+    canvasPanY = panOriginY + (e.clientY - panStartClientY);
+    if (Math.abs(e.clientX - panStartClientX) > 2 || Math.abs(e.clientY - panStartClientY) > 2) {
+      spaceDidPan = spaceDidPan || spacePanHeld;
+    }
+    applyCanvasTransform();
+    return;
+  }
   if (isDrawing) {
     const p = getPctCoords(e);
     drawingPreview.style.left = `${Math.min(startX, p.x)}%`; drawingPreview.style.top = `${Math.min(startY, p.y)}%`;
@@ -354,6 +437,10 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mouseup', (e) => {
+  if (isPanningCanvas) {
+    endCanvasPan();
+    return;
+  }
   if (isDrawing) {
     isDrawing = false; drawingPreview.classList.add('hidden');
     const p = getPctCoords(e);
@@ -1407,6 +1494,10 @@ function renderThumbs() {
 
 function selectFrame(idx, preferBoxId = null) {
   cancelPolyDraft();
+  // 换帧时复位平移，避免还停在上一张的偏移位置
+  canvasPanX = 0;
+  canvasPanY = 0;
+  if (typeof applyCanvasTransform === 'function') applyCanvasTransform();
   const realImg = document.getElementById('realCanvasImg');
   const empty = document.getElementById('canvasEmptyState');
   const canvas = document.getElementById('imageCanvas');

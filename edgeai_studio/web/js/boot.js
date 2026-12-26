@@ -7,7 +7,19 @@ window.addEventListener('keydown', (e) => {
   else if (k==='h') toggleAllBoxes();
   else if (k==='c') copyPrevFrameBoxes();
   else if (k==='m') openAIModal();
-  else if (k===' ') { e.preventDefault(); togglePlaySequence(); }
+  else if (k===' ') {
+    e.preventDefault();
+    if (e.repeat) return;
+    // 按住空格拖动画布；松手且未拖动时仍切换播放
+    if (typeof spacePanHeld !== 'undefined') {
+      spacePanHeld = true;
+      spaceDidPan = false;
+      const vp = document.getElementById('canvasViewport');
+      if (vp && typeof isPanningCanvas !== 'undefined' && !isPanningCanvas) vp.style.cursor = 'grab';
+    } else {
+      togglePlaySequence();
+    }
+  }
   else if (k==='a') prevImage(); else if (k==='d') nextImage();
   else if (k==='j') { e.preventDefault(); prevLabelInstance(); }
   else if (k==='k') { e.preventDefault(); nextLabelInstance(); }
@@ -22,6 +34,17 @@ window.addEventListener('keydown', (e) => {
   else if (e.key==='Delete'||e.key==='Backspace') deleteSelectedBox();
   else if (e.ctrlKey&&k==='s'){ e.preventDefault(); studioSaveLabels(); }
   else if (e.ctrlKey&&k==='z'){e.preventDefault(); undoAction();} else if (e.key==='?') openShortcutModal();
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key !== ' ') return;
+  if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (typeof spacePanHeld === 'undefined') return;
+  const didPan = !!spaceDidPan || (typeof isPanningCanvas !== 'undefined' && isPanningCanvas);
+  spacePanHeld = false;
+  if (typeof endCanvasPan === 'function') endCanvasPan();
+  const vp = document.getElementById('canvasViewport');
+  if (vp) vp.style.cursor = '';
+  if (!didPan && typeof togglePlaySequence === 'function') togglePlaySequence();
 });
 document.getElementById('canvasViewport').addEventListener('wheel', (e) => { e.preventDefault(); changeZoom(e.deltaY<0?0.1:-0.1); }, { passive:false });
 (function _bindAnnotateCanvasFit() {
