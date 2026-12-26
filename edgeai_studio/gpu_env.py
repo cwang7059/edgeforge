@@ -6,6 +6,7 @@ import importlib.util
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -23,7 +24,6 @@ _INSTALL_HINT = (
     '  uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128\n'
     '装完后点「环境检测」刷新；勿装 CPU 版 torch。'
 )
-
 
 @dataclass(frozen=True)
 class GpuEnvInfo:
@@ -48,6 +48,12 @@ class GpuEnvInfo:
 
     def to_js_dict(self) -> dict:
         return asdict(self)
+
+
+# 短缓存：避免开训/推状态时重复 nvidia-smi + import torch
+_PROBE_CACHE_TTL_SEC = 45.0
+_probe_cache: GpuEnvInfo | None = None
+_probe_cache_at = 0.0
 
 
 def _driver_from_nvidia_smi() -> tuple[str, str]:
@@ -109,8 +115,34 @@ def _check(
     }
 
 
-def probe_gpu_env() -> GpuEnvInfo:
-    """探测本机训练环境；不抛异常，始终返回可展示摘要。"""
+def clear_gpu_env_cache() -> None:
+    """Drop cached probe result (after install / explicit refresh)."""
+    global _probe_cache, _probe_cache_at
+    _probe_cache = None
+    _probe_cache_at = 0.0
+
+
+def probe_gpu_env(*, force: bool = False) -> GpuEnvInfo:
+    """探测本机训练环境；不抛异常，始终返回可展示摘要。
+
+    默认短缓存，减少开训路径上的重复探测；``force=True`` 强制刷新。
+    """
+    global _probe_cache, _probe_cache_at
+    now = time.monotonic()
+    if (
+        not force
+        and _probe_cache is not None
+        and (now - _probe_cache_at) < _PROBE_CACHE_TTL_SEC
+    ):
+        return _probe_cache
+    info = _probe_gpu_env_uncached()
+    _probe_cache = info
+    _probe_cache_at = now
+    return info
+
+
+def _probe_gpu_env_uncached() -> GpuEnvInfo:
+    """探测本机训练环境（无缓存）。"""
     driver, smi_gpu = _driver_from_nvidia_smi()
     gpu_name = smi_gpu
     cc = ""

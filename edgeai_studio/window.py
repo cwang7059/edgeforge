@@ -8,361 +8,37 @@ import subprocess
 from pathlib import Path
 
 from PyQt6 import QtCore, QtGui, QtWidgets
-from PyQt6.QtCore import QThread, QUrl, pyqtSignal
+from PyQt6.QtCore import QUrl
 from PyQt6.QtWebEngineCore import QWebEnginePage
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
 from edgeai_studio import __appname__, __version__
 from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_safe
+from edgeai_studio.bridge import call_js, call_js_void, fetch_json
 from edgeai_studio.deploy_ssh import (
-    deploy_artifacts,
     load_devices,
     probe_device,
     save_devices,
 )
-from edgeai_studio.gpu_env import probe_gpu_env
-from edgeai_studio.label_io import load_sidecar_for_image, save_frames_sidecars
+from edgeai_studio.gpu_env import clear_gpu_env_cache, probe_gpu_env
 from edgeai_studio.train_dataset import inspect_train_dataset
-from edgeai_studio.train_env_bootstrap import (
-    BootstrapCancelled,
-    plan_from_probe,
-    request_cancel,
-    run_bootstrap,
-)
+from edgeai_studio.train_env_bootstrap import plan_from_probe, request_cancel
 from edgeai_studio.train_runner import TrainWorker, parse_train_request
-from edgeai_studio.video_frames import (
-    default_export_dir,
-    extract_frames,
-    probe_video,
-    suggest_interval,
+from edgeai_studio.video_frames import probe_video, suggest_interval
+from edgeai_studio.workers import (
+    DeploySshWorker,
+    ExportYoloWorker,
+    FixTrainEnvWorker,
+    ImportPayloadWorker,
+    SaveLabelsWorker,
+    VideoExtractWorker,
 )
-from edgeai_studio.yolo_export import default_export_root, export_frames_yolo
+from edgeai_studio.yolo_export import default_export_root
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _PKG_DIR = Path(__file__).resolve().parent
 _DEFAULT_PROTOTYPE = _PKG_DIR / "web" / "studio_code.html"
 _TRAIN_RUNS_DIR = _REPO_ROOT / "userdata" / "train_runs"
-
-
-class SaveLabelsWorker(QThread):
-    """Write sidecar JSON off the UI thread so the shell stays responsive."""
-
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
-
-    def __init__(self, frames: list[dict], parent=None):
-        super().__init__(parent)
-        self._frames = frames
-
-    def run(self) -> None:
-        try:
-            result = save_frames_sidecars(self._frames)
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
-            return
-        self.finished_ok.emit(result)
-
-
-class ExportYoloWorker(QThread):
-    """Write YOLO train package off the UI thread."""
-
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
-
-    def __init__(self, frames: list[dict], out_dir: Path, parent=None):
-        super().__init__(parent)
-        self._frames = frames
-        self._out_dir = out_dir
-
-    def run(self) -> None:
-        try:
-            result = export_frames_yolo(self._frames, self._out_dir)
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
-            return
-        self.finished_ok.emit(result.to_js_dict())
-
-
-class FixTrainEnvWorker(QThread):
-    """Install missing train deps (ultralytics / CUDA torch) off the UI thread."""
-
-    progress = pyqtSignal(dict)
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
-
-    def run(self) -> None:
-        def _cb(info: dict) -> None:
-            payload = dict(info or {})
-            payload.setdefault("busy", True)
-            self.progress.emit(payload)
-
-        try:
-            result = run_bootstrap(on_progress=_cb, repo_root=_REPO_ROOT)
-        except BootstrapCancelled as exc:
-            self.failed.emit(str(exc) or "安装已取消")
-            return
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
-            return
-        self.finished_ok.emit(result)
-
-
-class DeploySshWorker(QThread):
-    """SFTP push model files to selected edge devices."""
-
-    progress = pyqtSignal(dict)
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
-
-    def __init__(
-        self, devices: list[dict], local_files: list[str], parent=None
-    ):
-        super().__init__(parent)
-        self._devices = devices
-        self._local_files = local_files
-
-    def run(self) -> None:
-        def _cb(info: dict) -> None:
-            self.progress.emit(info)
-
-        try:
-            result = deploy_artifacts(
-                self._devices,
-                local_files=self._local_files,
-                on_progress=_cb,
-            )
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
-            return
-        self.finished_ok.emit(result.to_js_dict())
-
-
-class ImportPayloadWorker(QThread):
-    """Scan folder / load sidecar JSON off the UI thread for responsive import."""
-
-    progress = pyqtSignal(dict)
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
-
-    def __init__(
-        self,
-        *,
-        mode: str = "replace",
-        paths: list[str] | None = None,
-        folder: str | None = None,
-        extensions: tuple[str, ...] | None = None,
-        parent=None,
-    ):
-        super().__init__(parent)
-        self._mode = mode or "replace"
-        self._paths = list(paths or [])
-        self._folder = folder
-        self._extensions = extensions
-
-    def _scan_folder(self, folder: str) -> list[str]:
-        import os
-        import os.path as osp
-
-        try:
-            import natsort
-        except ImportError:  # pragma: no cover
-            natsort = None
-
-        folder_path = osp.normpath(osp.abspath(folder))
-        exts = tuple(
-            self._extensions
-            or (
-                ".jpg",
-                ".jpeg",
-                ".png",
-                ".bmp",
-                ".tif",
-                ".tiff",
-                ".webp",
-                ".gif",
-                ".heic",
-                ".heif",
-            )
-        )
-        images: list[str] = []
-        for root, _, files in os.walk(folder_path):
-            for name in files:
-                if name.lower().endswith(exts):
-                    images.append(osp.normpath(osp.join(root, name)))
-        if natsort is not None:
-            try:
-                return list(natsort.natsorted(images))
-            except (OSError, ValueError):
-                pass
-        return sorted(images)
-
-    def run(self) -> None:
-        try:
-            paths = list(self._paths)
-            folder = self._folder
-            if folder and not paths:
-                self.progress.emit(
-                    {
-                        "status": "progress",
-                        "phase": "scan",
-                        "current": 0,
-                        "total": 1,
-                        "name": Path(folder).name,
-                        "message": f"正在扫描文件夹：{Path(folder).name}",
-                    }
-                )
-                paths = self._scan_folder(folder)
-
-            total = len(paths)
-            if total <= 0:
-                self.finished_ok.emit(
-                    {
-                        "mode": self._mode,
-                        "paths": [],
-                        "files": [],
-                        "labels": [],
-                        "folder": folder or "",
-                    }
-                )
-                return
-
-            self.progress.emit(
-                {
-                    "status": "progress",
-                    "phase": "image",
-                    "current": 0,
-                    "total": total,
-                    "name": "读取标注…",
-                    "message": f"共 {total} 张，正在读取同名 JSON…",
-                    "labeled": 0,
-                }
-            )
-
-            files: list[dict] = []
-            label_names: list[str] = []
-            seen: set[str] = set()
-            labeled = 0
-            last_emit = 0
-            for i, p in enumerate(paths):
-                path = str(Path(p).resolve())
-                name = Path(path).name
-                boxes, names, qc_status = load_sidecar_for_image(
-                    path, box_id_base=(i + 1) * 1000
-                )
-                phase = "json" if boxes else "image"
-                if boxes:
-                    labeled += 1
-                for label_name in names:
-                    if label_name not in seen:
-                        seen.add(label_name)
-                        label_names.append(label_name)
-                files.append(
-                    {
-                        "path": path,
-                        "name": name,
-                        "url": QUrl.fromLocalFile(path).toString(),
-                        "boxes": boxes,
-                        "hasLabel": bool(boxes),
-                        "status": qc_status,
-                    }
-                )
-                done = i + 1
-                # ~6 updates/sec + first/last
-                now = QtCore.QDateTime.currentMSecsSinceEpoch()
-                if done == 1 or done == total or now - last_emit >= 160:
-                    last_emit = now
-                    self.progress.emit(
-                        {
-                            "status": "progress",
-                            "phase": phase,
-                            "current": done,
-                            "total": total,
-                            "name": (
-                                name
-                                if not boxes
-                                else Path(path).with_suffix(".json").name
-                            ),
-                            "labeled": labeled,
-                        }
-                    )
-
-            self.finished_ok.emit(
-                {
-                    "mode": self._mode,
-                    "paths": [f["path"] for f in files],
-                    "files": files,
-                    "labels": label_names,
-                    "folder": folder or "",
-                    "labeled": labeled,
-                }
-            )
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
-
-
-class VideoExtractWorker(QThread):
-    """Extract JPEG frames from one or more videos off the UI thread."""
-
-    progress = pyqtSignal(dict)
-    finished_ok = pyqtSignal(dict)
-    failed = pyqtSignal(str)
-
-    def __init__(
-        self,
-        videos: list[str],
-        *,
-        every_n_frames: int,
-        mode: str,
-        repo_root: Path,
-        parent=None,
-    ):
-        super().__init__(parent)
-        self._videos = videos
-        self._every_n = max(1, int(every_n_frames))
-        self._mode = mode
-        self._repo_root = repo_root
-
-    def run(self) -> None:
-        all_paths: list[str] = []
-        try:
-            for i, video in enumerate(self._videos):
-                src = Path(video)
-                out_dir = default_export_dir(self._repo_root, src)
-                self.progress.emit(
-                    {
-                        "status": "progress",
-                        "phase": "video",
-                        "current": i,
-                        "total": max(1, len(self._videos)),
-                        "name": src.name,
-                        "message": f"抽帧 {i + 1}/{len(self._videos)}：{src.name}",
-                    }
-                )
-
-                def _cb(info: dict, name=src.name) -> None:
-                    payload = dict(info or {})
-                    payload.setdefault("name", name)
-                    self.progress.emit(payload)
-
-                paths = extract_frames(
-                    src,
-                    out_dir,
-                    every_n_frames=self._every_n,
-                    on_progress=_cb,
-                )
-                all_paths.extend(paths)
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
-            return
-        self.finished_ok.emit(
-            {
-                "mode": self._mode,
-                "paths": all_paths,
-                "video_count": len(self._videos),
-                "frame_count": len(all_paths),
-                "every_n_frames": self._every_n,
-            }
-        )
 
 
 class StudioWebPage(QWebEnginePage):
@@ -600,7 +276,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         elif cmd == "ai-run":
             self.start_ai_infer()
         elif cmd == "gpu-status":
-            self.push_gpu_status()
+            self.push_gpu_status(force=True)
         elif cmd == "fix-train-env":
             self.fix_train_env(auto=False)
         elif cmd == "cancel-fix-train-env":
@@ -665,122 +341,10 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
             )
 
-    def _files_payload(
-        self,
-        paths: list[str],
-        mode: str = "replace",
-        *,
-        emit_start: bool = True,
-    ) -> tuple[list[dict], list[str]]:
-        """Build import payload; attach sidecar JSON boxes when present."""
-        total = len(paths)
-        out: list[dict] = []
-        label_names: list[str] = []
-        seen: set[str] = set()
-        labeled = 0
-
-        if emit_start:
-            self._begin_import_progress(total, mode)
-        elif total > 0:
-            # Update total after folder scan without resetting the panel.
-            self._emit_import_progress(
-                force=True,
-                status="progress",
-                current=0,
-                total=total,
-                name="读取标注…",
-                phase="image",
-                labeled=0,
-            )
-
-        if total <= 0:
-            return out, label_names
-
-        try:
-            for i, p in enumerate(paths):
-                path = str(Path(p).resolve())
-                name = Path(path).name
-                boxes, names, qc_status = load_sidecar_for_image(
-                    path, box_id_base=(i + 1) * 1000
-                )
-                phase = "json" if boxes else "image"
-                if boxes:
-                    labeled += 1
-                for label_name in names:
-                    if label_name not in seen:
-                        seen.add(label_name)
-                        label_names.append(label_name)
-                out.append(
-                    {
-                        "path": path,
-                        "name": name,
-                        "url": QUrl.fromLocalFile(path).toString(),
-                        "boxes": boxes,
-                        "hasLabel": bool(boxes),
-                        "status": qc_status,
-                    }
-                )
-                done = i + 1
-                self._emit_import_progress(
-                    force=(done == total or done == 1),
-                    status="progress",
-                    current=done,
-                    total=total,
-                    name=name if not boxes else Path(path).with_suffix(".json").name,
-                    phase=phase,
-                    labeled=labeled,
-                )
-            self._emit_import_progress(
-                force=True,
-                status="done",
-                current=total,
-                total=total,
-                labeled=labeled,
-            )
-        except Exception as exc:
-            self._emit_import_progress(
-                force=True,
-                status="error",
-                current=len(out),
-                total=total,
-                labeled=labeled,
-                message=str(exc),
-            )
-            raise
-        return out, label_names
-
-    def _push_imported_to_ui(
-        self, mode: str, paths: list[str], *, emit_start: bool = True
-    ):
-        try:
-            files, labels = self._files_payload(
-                paths, mode=mode, emit_start=emit_start
-            )
-        except Exception as exc:
-            self._emit_import_progress(
-                force=True,
-                status="error",
-                current=0,
-                total=len(paths),
-                message=str(exc),
-            )
-            self.view.page().runJavaScript(
-                "if (typeof hideImportProgress==='function') hideImportProgress();"
-            )
-            QtWidgets.QMessageBox.warning(
-                self, "导入失败", f"导入素材时出错：\n{exc}"
-            )
-            return
-        payload = {"mode": mode, "files": files, "labels": labels}
-        # JS 内一次性切到标注页并渲染；勿再 show_annotate，否则会二次 switchPage 闪烁
-        self._call_js("onStudioImagesImported", payload)
-        self.menuBar().clear()
-        self.menuBar().hide()
-        self.statusBar().hide()
-
     def _hide_import_progress(self):
-        self.view.page().runJavaScript(
-            "if (typeof hideImportProgress==='function') hideImportProgress();"
+        call_js_void(
+            self.view.page(),
+            "if (typeof hideImportProgress==='function') hideImportProgress();",
         )
 
     def _import_busy(self) -> bool:
@@ -1370,8 +934,10 @@ class StudioMainWindow(QtWidgets.QMainWindow):
     def _on_deploy_thread_finished(self):
         self._deploy_worker = None
 
-    def push_gpu_status(self, *, maybe_auto_fix: bool = True):
-        info = probe_gpu_env()
+    def push_gpu_status(
+        self, *, maybe_auto_fix: bool = True, force: bool = False
+    ):
+        info = probe_gpu_env(force=force)
         payload = info.to_js_dict()
         self._call_js("onGpuEnv", payload)
         if (
@@ -1416,7 +982,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 "auto": auto,
             },
         )
-        worker = FixTrainEnvWorker(parent=self)
+        worker = FixTrainEnvWorker(_REPO_ROOT, parent=self)
         worker.progress.connect(self._on_fix_train_env_progress)
         worker.finished_ok.connect(self._on_fix_train_env_ok)
         worker.failed.connect(self._on_fix_train_env_failed)
@@ -1439,11 +1005,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self._call_js("onFixTrainEnvProgress", info or {})
 
     def _on_fix_train_env_ok(self, result: dict):
+        clear_gpu_env_cache()
         env = (result or {}).get("env")
         if isinstance(env, dict):
             self._call_js("onGpuEnv", env)
         else:
-            self.push_gpu_status(maybe_auto_fix=False)
+            self.push_gpu_status(maybe_auto_fix=False, force=True)
         self._call_js(
             "onFixTrainEnvResult",
             {
@@ -1544,27 +1111,24 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 {"saved": 0, "failed": 0, "message": "正在保存，请稍候…"},
             )
             return
-        self.view.page().runJavaScript(
-            "typeof getSavePayload==='function' ? JSON.stringify(getSavePayload()) : 'null'",
+        fetch_json(
+            self.view.page(),
+            "getSavePayload",
             self._on_save_payload_json,
+            on_error=lambda msg: self._call_js(
+                "onSaveLabelsResult",
+                {"saved": 0, "failed": 0, "message": msg},
+            ),
         )
 
-    def _on_save_payload_json(self, raw: str | None):
-        if not raw or raw == "null":
+    def _on_save_payload_json(self, payload):
+        if not payload or not isinstance(payload, dict):
             self._call_js(
                 "onSaveLabelsResult",
                 {"saved": 0, "failed": 0, "message": "没有可保存的标注数据"},
             )
             return
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            self._call_js(
-                "onSaveLabelsResult",
-                {"saved": 0, "failed": 1, "message": "保存数据解析失败"},
-            )
-            return
-        frames = (payload or {}).get("frames") or []
+        frames = payload.get("frames") or []
         if not frames:
             self._call_js(
                 "onSaveLabelsResult",
@@ -1803,38 +1367,21 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self._train_worker = None
         # 立刻回写准备态，避免等 getTrainRequest / 探卡期间界面空白
         self._emit_train_starting(message="正在读取训练参数…")
-        self.view.page().runJavaScript(
-            "typeof getTrainRequest==='function' ? JSON.stringify(getTrainRequest()) : 'null'",
+        fetch_json(
+            self.view.page(),
+            "getTrainRequest",
             self._on_train_request_json,
+            on_error=lambda msg: self._call_js(
+                "onTrainFailed", {"message": msg}
+            ),
         )
 
-    def _on_train_request_json(self, raw):
+    def _on_train_request_json(self, payload):
         try:
             self._emit_train_starting(message="正在校验数据集与训练参数…")
-            payload = None
-            if isinstance(raw, dict):
-                payload = raw
-            elif isinstance(raw, str):
-                text = raw.strip()
-                if not text or text == "null":
-                    payload = None
-                else:
-                    try:
-                        payload = json.loads(text)
-                    except json.JSONDecodeError:
-                        self._call_js(
-                            "onTrainFailed", {"message": "训练参数解析失败"}
-                        )
-                        return
-            elif raw is None:
-                payload = None
-            else:
-                self._call_js(
-                    "onTrainFailed",
-                    {"message": f"训练参数类型异常：{type(raw).__name__}"},
-                )
-                return
-            if not payload or not payload.get("data_yaml"):
+            if not payload or not isinstance(payload, dict) or not payload.get(
+                "data_yaml"
+            ):
                 self._call_js(
                     "onTrainFailed",
                     {"message": "请先选择或导出训练数据集（data.yaml）"},
@@ -1857,7 +1404,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                     "onTrainFailed",
                     {"message": f"{env.title}。{env.detail}"},
                 )
-                self.push_gpu_status()
+                self.push_gpu_status(force=True)
                 return
             try:
                 self._emit_train_starting(
@@ -1912,11 +1459,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
     def _on_train_thread_finished(self):
         self._train_worker = None
 
-    def _call_js(self, fn: str, payload: dict):
-        body = json.dumps(payload, ensure_ascii=False)
-        self.view.page().runJavaScript(
-            f"if (typeof {fn}==='function') {fn}({body});"
-        )
+    def _call_js(self, fn: str, payload: dict | None = None):
+        call_js(self.view.page(), fn, payload)
 
     def _context_menu(self, pos):
         menu = QtWidgets.QMenu(self)
