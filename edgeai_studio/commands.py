@@ -56,7 +56,22 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         js_progress="onImportProgress",
         js_ok="onStudioImagesImported",
     ),
-    # train / label io（暂挂 train 域）
+    # label io
+    CommandSpec(
+        "save-labels",
+        "保存 sidecar 标注",
+        "io",
+        js_getter="getSavePayload",
+        js_ok="onSaveLabelsResult",
+    ),
+    CommandSpec(
+        "export-yolo",
+        "导出 YOLO 工程",
+        "io",
+        js_getter="getSavePayload",
+        js_ok="onExportYoloResult",
+    ),
+    # train
     CommandSpec(
         "pick-train-dataset",
         "选择 data.yaml",
@@ -71,20 +86,6 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         js_progress="onTrainProgress",
         js_ok="onTrainFinished",
         js_failed="onTrainFailed",
-    ),
-    CommandSpec(
-        "save-labels",
-        "保存 sidecar 标注",
-        "train",
-        js_getter="getSavePayload",
-        js_ok="onSaveLabelsResult",
-    ),
-    CommandSpec(
-        "export-yolo",
-        "导出 YOLO 工程",
-        "train",
-        js_getter="getSavePayload",
-        js_ok="onExportYoloResult",
     ),
     CommandSpec(
         "gpu-status",

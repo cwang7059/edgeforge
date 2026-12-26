@@ -14,12 +14,13 @@ from pathlib import Path
 from typing import Callable
 
 from edgeai_studio.gpu_env import probe_gpu_env
+from edgeai_studio.paths import REPO_ROOT
 
 # message / percent / busy / stalled / hint
 ProgressCb = Callable[[dict], None]
 
 _TORCH_INDEX = "https://download.pytorch.org/whl/cu128"
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = REPO_ROOT
 
 # 供「取消安装」打断当前子进程
 _active_proc: subprocess.Popen | None = None
@@ -313,7 +314,7 @@ def run_bootstrap(
     注意：在已加载 torch 的进程内可能需重启应用后生效。
     """
     clear_cancel()
-    root = (repo_root or _REPO_ROOT).resolve()
+    root = (repo_root or REPO_ROOT).resolve()
     python = _venv_python()
     plan = plan_from_probe()
     if not plan.needed:

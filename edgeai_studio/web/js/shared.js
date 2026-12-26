@@ -11,6 +11,61 @@ let _probeDeviceId = null;
 
 let currentIndex = 0, selectedBoxId = null, currentTool = 'draw', hideAllBoxes = false, zoomLevel = 1;
 let currentFilter = 'all', dockSide = 'left', historyStack = [], playTimer = null;
+// 训练域状态也挂在共享词法绑定上，经 StudioState 统一读写
+let trainDataset = null;
+let trainLastArtifact = null;
+let trainGpuEnv = null;
+
+/**
+ * 集中状态入口。新代码优先 `StudioState.x`；既有脚本继续用同名词法变量
+ *（getter/setter 双向同步，避免多文件全局散落却无法观察）。
+ */
+const StudioState = {
+  get palette() { return palette; },
+  get labels() { return labels; },
+  set labels(v) { labels = Array.isArray(v) ? v : []; },
+  get activeLabel() { return activeLabel; },
+  set activeLabel(v) { activeLabel = v || ''; },
+  get frames() { return frames; },
+  set frames(v) { frames = Array.isArray(v) ? v : []; },
+  get devices() { return devices; },
+  set devices(v) { devices = Array.isArray(v) ? v : []; },
+  get currentIndex() { return currentIndex; },
+  set currentIndex(v) { currentIndex = Math.max(0, Number(v) || 0); },
+  get selectedBoxId() { return selectedBoxId; },
+  set selectedBoxId(v) { selectedBoxId = v; },
+  get currentTool() { return currentTool; },
+  set currentTool(v) { currentTool = v || 'draw'; },
+  get hideAllBoxes() { return hideAllBoxes; },
+  set hideAllBoxes(v) { hideAllBoxes = !!v; },
+  get zoomLevel() { return zoomLevel; },
+  set zoomLevel(v) { zoomLevel = Number(v) || 1; },
+  get currentFilter() { return currentFilter; },
+  set currentFilter(v) { currentFilter = v || 'all'; },
+  get dockSide() { return dockSide; },
+  set dockSide(v) { dockSide = v === 'right' ? 'right' : 'left'; },
+  get historyStack() { return historyStack; },
+  set historyStack(v) { historyStack = Array.isArray(v) ? v : []; },
+  get playTimer() { return playTimer; },
+  set playTimer(v) { playTimer = v; },
+  get trainDataset() { return trainDataset; },
+  set trainDataset(v) { trainDataset = v || null; },
+  get trainLastArtifact() { return trainLastArtifact; },
+  set trainLastArtifact(v) { trainLastArtifact = v || null; },
+  get trainGpuEnv() { return trainGpuEnv; },
+  set trainGpuEnv(v) { trainGpuEnv = v || null; },
+  snapshot() {
+    return {
+      frameCount: frames.length,
+      labelCount: labels.length,
+      deviceCount: devices.length,
+      currentIndex,
+      tool: currentTool,
+      hasTrainDataset: !!(trainDataset && trainDataset.data_yaml),
+      hasArtifact: !!(trainLastArtifact && trainLastArtifact.save_dir),
+    };
+  }
+};
 
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 function openImportModal() { document.getElementById('importModal').classList.remove('hidden'); }

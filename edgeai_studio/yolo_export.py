@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from edgeai_studio.label_io import _image_size
+from edgeai_studio.paths import DATASETS_DIR, REPO_ROOT
 from edgeai_studio.train_dataset import TrainDatasetInfo, inspect_train_dataset
 
 
@@ -237,6 +238,8 @@ def export_frames_yolo(
     )
 
 
-def default_export_root(repo_root: Path) -> Path:
+def default_export_root(repo_root: Path | None = None) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return (repo_root / "userdata" / "datasets" / f"yolo_{stamp}").resolve()
+    root = (repo_root or REPO_ROOT).resolve()
+    base = DATASETS_DIR if root == REPO_ROOT.resolve() else (root / "userdata" / "datasets")
+    return (base / f"yolo_{stamp}").resolve()

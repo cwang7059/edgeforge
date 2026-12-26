@@ -19,6 +19,7 @@ from edgeai_studio.controllers import (
     AiController,
     DeployController,
     ImportController,
+    LabelIoController,
     TrainController,
 )
 from edgeai_studio.paths import DEFAULT_PROTOTYPE
@@ -78,6 +79,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(self.view)
 
         self.import_ctl = ImportController(self)
+        self.label_io_ctl = LabelIoController(self)
         self.train_ctl = TrainController(self)
         self.deploy_ctl = DeployController(self)
         self.ai_ctl = AiController(self)
@@ -136,8 +138,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "import-video": lambda url: self.import_ctl.import_video(_mode(url)),
             "pick-train-dataset": lambda _url: self.train_ctl.pick_train_dataset(),
             "start-train": lambda _url: self.train_ctl.start_train(),
-            "save-labels": lambda _url: self.train_ctl.save_labels(),
-            "export-yolo": lambda _url: self.train_ctl.export_yolo(),
+            "save-labels": lambda _url: self.label_io_ctl.save_labels(),
+            "export-yolo": lambda _url: self.label_io_ctl.export_yolo(),
             "gpu-status": lambda _url: self.train_ctl.push_gpu_status(force=True),
             "fix-train-env": lambda _url: self.train_ctl.fix_train_env(auto=False),
             "cancel-fix-train-env": lambda _url: self.train_ctl.cancel_fix_train_env(),

@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from edgeai_studio.paths import REPO_ROOT, VIDEO_FRAMES_DIR
+
 ProgressCb = Callable[[dict], None]
 
 _VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".wmv", ".m4v", ".webm", ".mpeg", ".mpg"}
@@ -26,10 +28,16 @@ def is_video_file(path: str | Path) -> bool:
     return Path(path).suffix.lower() in _VIDEO_EXTS
 
 
-def default_export_dir(repo_root: Path, video_path: Path) -> Path:
+def default_export_dir(repo_root: Path | None, video_path: Path) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     stem = re.sub(r"[^\w\-.]+", "_", video_path.stem)[:48] or "video"
-    return (repo_root / "userdata" / "video_frames" / f"{stem}_{stamp}").resolve()
+    root = (repo_root or REPO_ROOT).resolve()
+    base = (
+        VIDEO_FRAMES_DIR
+        if root == REPO_ROOT.resolve()
+        else (root / "userdata" / "video_frames")
+    )
+    return (base / f"{stem}_{stamp}").resolve()
 
 
 def probe_video(video_path: str | Path) -> VideoInfo:

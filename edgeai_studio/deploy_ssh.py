@@ -8,10 +8,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from edgeai_studio.paths import DEVICES_PATH
+
 ProgressCb = Callable[[dict[str, Any]], None]
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-_DEVICES_PATH = _REPO_ROOT / "userdata" / "devices.json"
+_DEVICES_PATH = DEVICES_PATH
 
 
 @dataclass

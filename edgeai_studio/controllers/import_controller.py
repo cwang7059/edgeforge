@@ -21,6 +21,21 @@ class ImportController:
         self.host = host
         self._import_worker: ImportPayloadWorker | None = None
         self._video_worker: VideoExtractWorker | None = None
+        self._last_import_dir: str | None = None
+
+    def _default_start_dir(self) -> str:
+        if self._last_import_dir and Path(self._last_import_dir).is_dir():
+            return self._last_import_dir
+        desktop = Path.home() / "Desktop"
+        return str(desktop if desktop.is_dir() else Path.home())
+
+    def _remember_import_dir(self, path: str | None) -> None:
+        if not path:
+            return
+        p = Path(path)
+        folder = p if p.is_dir() else p.parent
+        if folder.is_dir():
+            self._last_import_dir = str(folder)
 
     def _begin_import_progress(self, total: int, mode: str = "replace"):
         self._import_progress_total = max(0, int(total))
@@ -70,75 +85,6 @@ class ImportController:
             self._import_worker is not None and self._import_worker.isRunning()
         )
 
-    def _bind_labeling_paths(
-        self,
-        view,
-        paths: list[str],
-        *,
-        replace: bool = True,
-        dirpath: str | None = None,
-    ) -> None:
-        """轻量写入标注后端文件列表：跳过逐文件读 JSON / 加载首图，避免卡顿。"""
-        import os.path as osp
-
-        if dirpath:
-            view.last_open_dir = dirpath
-        if replace:
-            view.file_list_widget.clear()
-            view.fn_to_index.clear()
-            view.filename = None
-
-        fl = view.file_list_widget
-        fl.setUpdatesEnabled(False)
-        try:
-            for raw in paths:
-                path = str(raw)
-                if path in view.fn_to_index:
-                    continue
-                label_file = osp.splitext(path)[0] + ".json"
-                output_dir = getattr(view, "output_dir", None)
-                if output_dir:
-                    label_file = output_dir + "/" + osp.basename(label_file)
-                item = QtWidgets.QListWidgetItem(path)
-                item.setToolTip(path)
-                flags = (
-                    QtCore.Qt.ItemFlag.ItemIsEnabled
-                    | QtCore.Qt.ItemFlag.ItemIsSelectable
-                )
-                item.setFlags(flags)
-                has_json = QtCore.QFile.exists(label_file)
-                item.setCheckState(
-                    QtCore.Qt.CheckState.Checked
-                    if has_json
-                    else QtCore.Qt.CheckState.Unchecked
-                )
-                icons = getattr(view, "file_status_icons", None)
-                if isinstance(icons, dict) and False in icons:
-                    item.setIcon(icons[False])
-                    item.setData(QtCore.Qt.ItemDataRole.UserRole, False)
-                fl.addItem(item)
-                view.fn_to_index[path] = fl.count() - 1
-        finally:
-            fl.setUpdatesEnabled(True)
-
-        if paths:
-            view.filename = str(paths[0])
-        actions = getattr(view, "actions", None)
-        if actions is not None:
-            for name in (
-                "open_next_image",
-                "open_prev_image",
-                "open_next_unchecked_image",
-                "open_prev_unchecked_image",
-            ):
-                act = getattr(actions, name, None)
-                if act is not None:
-                    act.setEnabled(True)
-        if hasattr(view, "toggle_actions"):
-            view.toggle_actions(True)
-        if hasattr(view, "update_browse_actions"):
-            view.update_browse_actions()
-
     def _start_import_payload_worker(
         self,
         *,
@@ -151,13 +97,8 @@ class ImportController:
                 self.host, "正在导入", "已有导入任务进行中，请稍候…"
             )
             return
+        # 产品导入不依赖 AnyLabeling；扩展名用 worker 默认集
         extensions = None
-        try:
-            from anylabeling.views.labeling import utils as labeling_utils
-
-            extensions = tuple(labeling_utils.get_supported_image_extensions())
-        except Exception:  # noqa: BLE001
-            extensions = None
 
         total_hint = len(paths or []) or 1
         self._begin_import_progress(total_hint, mode)
@@ -218,42 +159,11 @@ class ImportController:
             )
             return
 
-        view = self.host._labeling_view()
-        if view is None:
-            if not self.host._ensure_labeling():
-                self._emit_import_progress(
-                    force=True,
-                    status="error",
-                    current=0,
-                    total=total,
-                    message="标注后端未就绪",
-                )
-                self._hide_import_progress()
-                return
-            view = self.host._labeling_view()
-        if view is None:
-            self._hide_import_progress()
-            return
+        if folder:
+            self._remember_import_dir(folder)
+        elif paths:
+            self._remember_import_dir(paths[0])
 
-        self._emit_import_progress(
-            force=True,
-            status="progress",
-            current=total,
-            total=total,
-            name="写入列表…",
-            phase="image",
-            labeled=labeled,
-            message=f"正在同步 {total} 张到标注队列…",
-        )
-        QtWidgets.QApplication.processEvents(
-            QtCore.QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
-        )
-        self._bind_labeling_paths(
-            view,
-            paths,
-            replace=(mode != "append"),
-            dirpath=folder or None,
-        )
         self._emit_import_progress(
             force=True,
             status="done",
@@ -261,11 +171,9 @@ class ImportController:
             total=total,
             labeled=labeled,
         )
+        # 产品真源在 HTML frames[]；不再强制写入隐藏 AnyLabeling 队列
         payload = {"mode": mode, "files": files, "labels": labels}
         self.host._call_js("onStudioImagesImported", payload)
-        self.host.menuBar().clear()
-        self.host.menuBar().hide()
-        self.host.statusBar().hide()
 
     def _on_import_payload_failed(self, message: str):
         self._emit_import_progress(
@@ -290,20 +198,6 @@ class ImportController:
                 self.host, "正在导入", "已有导入任务进行中，请稍候…"
             )
             return
-        if not self.host._ensure_labeling():
-            self._hide_import_progress()
-            return
-        view = self.host._labeling_view()
-        if view is None:
-            self._hide_import_progress()
-            return
-        if hasattr(view, "may_continue") and not view.may_continue():
-            self._hide_import_progress()
-            return
-
-        start = Path.home() / "Desktop"
-        if not start.is_dir():
-            start = Path.home()
         filters = (
             "图像文件 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp *.gif);;"
             "所有文件 (*.*)"
@@ -311,7 +205,7 @@ class ImportController:
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self.host,
             "选择图片",
-            str(start),
+            self._default_start_dir(),
             filters,
         )
         if not paths:
@@ -327,26 +221,11 @@ class ImportController:
                 self.host, "正在导入", "已有导入任务进行中，请稍候…"
             )
             return
-        if not self.host._ensure_labeling():
-            self._hide_import_progress()
-            return
-        view = self.host._labeling_view()
-        if view is None:
-            self._hide_import_progress()
-            return
-        if hasattr(view, "may_continue") and not view.may_continue():
-            self._hide_import_progress()
-            return
-
-        start = view.last_open_dir if getattr(view, "last_open_dir", None) else ""
-        if not start or not Path(start).is_dir():
-            desktop = Path.home() / "Desktop"
-            start = str(desktop if desktop.is_dir() else Path.home())
 
         folder = QtWidgets.QFileDialog.getExistingDirectory(
             self.host,
             "选择图片文件夹",
-            start,
+            self._default_start_dir(),
             QtWidgets.QFileDialog.Option.ShowDirsOnly
             | QtWidgets.QFileDialog.Option.DontResolveSymlinks,
         )
@@ -357,7 +236,7 @@ class ImportController:
         self._start_import_payload_worker(mode="replace", folder=folder)
 
     def import_video(self, mode: str = "replace"):
-        """选视频 → 抽帧到 userdata/video_frames → 写入标注队列。"""
+        """选视频 → 抽帧到 userdata/video_frames → 写入产品 HTML。"""
         if (
             self._video_worker is not None
             and self._video_worker.isRunning()
@@ -366,20 +245,6 @@ class ImportController:
                 self.host, "正在抽帧", "已有视频正在抽帧，请稍候…"
             )
             return
-        if not self.host._ensure_labeling():
-            self._hide_import_progress()
-            return
-        view = self.host._labeling_view()
-        if view is None:
-            self._hide_import_progress()
-            return
-        if hasattr(view, "may_continue") and not view.may_continue():
-            self._hide_import_progress()
-            return
-
-        start = Path.home() / "Desktop"
-        if not start.is_dir():
-            start = Path.home()
         filters = (
             "视频文件 (*.mp4 *.avi *.mov *.mkv *.wmv *.m4v *.webm *.mpeg *.mpg);;"
             "所有文件 (*.*)"
@@ -387,7 +252,7 @@ class ImportController:
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self.host,
             "选择视频（将抽帧后进入标注）",
-            str(start),
+            self._default_start_dir(),
             filters,
         )
         if not paths:

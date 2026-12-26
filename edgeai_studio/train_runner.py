@@ -13,10 +13,6 @@ from typing import Callable
 from edgeai_studio.paths import PRETRAINED_DIR, REPO_ROOT, USERDATA_DIR, WEIGHTS_DIR
 from edgeai_studio.workers.base import StudioWorker
 
-_REPO_ROOT = REPO_ROOT
-_PRETRAINED_DIR = PRETRAINED_DIR
-_WEIGHTS_DIR = WEIGHTS_DIR
-
 # 官方资源 + 国内常用加速镜像（按顺序尝试；校验文件大小防假成功）
 _WEIGHT_URLS: dict[str, list[str]] = {
     "yolov8n.pt": [
@@ -68,10 +64,10 @@ def cleanup_orphan_weight_parts() -> list[str]:
     """
     removed: list[str] = []
     scan_dirs = (
-        _PRETRAINED_DIR,
-        _WEIGHTS_DIR,
+        PRETRAINED_DIR,
+        WEIGHTS_DIR,
         USERDATA_DIR,
-        _REPO_ROOT,
+        REPO_ROOT,
         Path.cwd(),
     )
     seen: set[Path] = set()
@@ -103,10 +99,10 @@ def cleanup_orphan_weight_parts() -> list[str]:
 def _find_local_weights(name: str) -> Path | None:
     """查找已有本地权重；忽略明显未下完的小文件。优先 userdata，不鼓励仓库根。"""
     candidates = (
-        _PRETRAINED_DIR / name,
-        _WEIGHTS_DIR / name,
+        PRETRAINED_DIR / name,
+        WEIGHTS_DIR / name,
         # 兼容历史误落位置（仅接受完整文件）
-        _REPO_ROOT / name,
+        REPO_ROOT / name,
         Path.cwd() / name,
     )
     for cand in candidates:
@@ -128,7 +124,7 @@ def resolve_weights(pretrained: str) -> str:
     # yaml 结构：从零训，交给 Ultralytics
     if raw.lower().endswith(".yaml") or raw.lower().endswith(".yml"):
         name = Path(raw).name
-        for cand in (_PRETRAINED_DIR / name, Path(raw)):
+        for cand in (PRETRAINED_DIR / name, Path(raw)):
             if cand.is_file():
                 return str(cand.resolve())
         return name
@@ -140,8 +136,8 @@ def resolve_weights(pretrained: str) -> str:
     if found is not None:
         return str(found)
     # 仍返回本地目标路径（尚未下载）；调用方应 ensure
-    _PRETRAINED_DIR.mkdir(parents=True, exist_ok=True)
-    return str((_PRETRAINED_DIR / name).resolve())
+    PRETRAINED_DIR.mkdir(parents=True, exist_ok=True)
+    return str((PRETRAINED_DIR / name).resolve())
 
 
 def ensure_local_weights(
@@ -167,18 +163,18 @@ def ensure_local_weights(
     if not urls:
         raise RuntimeError(
             f"本地缺少预训练权重 {name}，且没有可下载地址。"
-            f"请手动放到：{_PRETRAINED_DIR / name}"
+            f"请手动放到：{PRETRAINED_DIR / name}"
         )
 
-    _PRETRAINED_DIR.mkdir(parents=True, exist_ok=True)
-    dest = _PRETRAINED_DIR / name
+    PRETRAINED_DIR.mkdir(parents=True, exist_ok=True)
+    dest = PRETRAINED_DIR / name
     partial = dest.with_suffix(dest.suffix + ".part")
     try:
         partial.unlink(missing_ok=True)
     except OSError:
         pass
     # 清掉仓库根 / cwd 残缺或完整误下（完整的也应迁到 pretrained，避免双份）
-    for junk in (_REPO_ROOT / name, Path.cwd() / name):
+    for junk in (REPO_ROOT / name, Path.cwd() / name):
         try:
             if not junk.is_file():
                 continue

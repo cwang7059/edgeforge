@@ -783,3 +783,138 @@ function handleLocalFiles(fileList, isFolder) {
   if (mode==='replace') currentIndex = 0;
   closeModal('importModal'); selectFrame(currentIndex); renderDatasetGrid(); showToast(`成功导入 ${imgs.length} 张图像`);
 }
+
+// ================= 标注页分栏（从 train.js 迁回本域） =================
+const _ANN_FILM_KEY = 'edgeai.annotateFilmPx';
+const _ANN_RIGHT_KEY = 'edgeai.annotateRightPx';
+const _ANN_FILM_DEFAULT = 144;
+const _ANN_RIGHT_DEFAULT = 288;
+let _annotateSplitBound = false;
+
+function _annotateApplyWidths(filmPx, rightPx) {
+  const ws = document.getElementById('annotateWorkspace');
+  if (!ws) return;
+  if (filmPx != null) ws.style.setProperty('--annotate-film-w', `${Math.round(filmPx)}px`);
+  if (rightPx != null) ws.style.setProperty('--annotate-right-w', `${Math.round(rightPx)}px`);
+}
+
+function _annotateLoadWidths() {
+  let film = _ANN_FILM_DEFAULT;
+  let right = _ANN_RIGHT_DEFAULT;
+  try {
+    const f = parseInt(localStorage.getItem(_ANN_FILM_KEY), 10);
+    const r = parseInt(localStorage.getItem(_ANN_RIGHT_KEY), 10);
+    if (Number.isFinite(f)) film = f;
+    if (Number.isFinite(r)) right = r;
+  } catch (_) { /* ignore */ }
+  _annotateApplyWidths(film, right);
+}
+
+function _bindAnnotateGutter(gutter, panel, {
+  cssVar, storageKey, defaultPx, minPx, maxPx, invert,
+}) {
+  if (!gutter || !panel) return;
+  let dragging = false;
+  let startX = 0;
+  let startW = 0;
+  const clamp = (n) => Math.min(maxPx, Math.max(minPx, n));
+  const apply = (px) => {
+    const ws = document.getElementById('annotateWorkspace');
+    if (ws) ws.style.setProperty(cssVar, `${Math.round(px)}px`);
+  };
+  const save = (px) => {
+    try { localStorage.setItem(storageKey, String(Math.round(px))); } catch (_) { /* ignore */ }
+  };
+  const stop = () => {
+    if (!dragging) return;
+    dragging = false;
+    gutter.classList.remove('is-dragging');
+    document.body.classList.remove('annotate-split-dragging');
+    const w = panel.getBoundingClientRect().width;
+    if (w > 0) save(w);
+  };
+  gutter.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragging = true;
+    startX = e.clientX;
+    startW = panel.getBoundingClientRect().width;
+    gutter.classList.add('is-dragging');
+    document.body.classList.add('annotate-split-dragging');
+    try { gutter.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  });
+  gutter.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const delta = e.clientX - startX;
+    const next = clamp(invert ? startW - delta : startW + delta);
+    apply(next);
+  });
+  gutter.addEventListener('pointerup', stop);
+  gutter.addEventListener('pointercancel', stop);
+  gutter.addEventListener('dblclick', () => {
+    apply(defaultPx);
+    save(defaultPx);
+  });
+}
+
+function initAnnotateSplit() {
+  if (_annotateSplitBound) {
+    _annotateLoadWidths();
+    return;
+  }
+  const film = document.getElementById('filmstripPanel');
+  const right = document.getElementById('annotateRightPanel');
+  const gFilm = document.getElementById('annotateGutterFilm');
+  const gRight = document.getElementById('annotateGutterRight');
+  if (!film || !right || !gFilm || !gRight) return;
+  _annotateSplitBound = true;
+  _annotateLoadWidths();
+
+  // 帧列在左侧：拉右缘加宽；在右侧：拉左缘加宽（invert）
+  const filmInvert = () => dockSide === 'right';
+  let draggingFilm = false;
+  let startX = 0;
+  let startW = 0;
+  const stopFilm = () => {
+    if (!draggingFilm) return;
+    draggingFilm = false;
+    gFilm.classList.remove('is-dragging');
+    document.body.classList.remove('annotate-split-dragging');
+    const w = film.getBoundingClientRect().width;
+    if (w > 0) {
+      try { localStorage.setItem(_ANN_FILM_KEY, String(Math.round(w))); } catch (_) { /* ignore */ }
+    }
+  };
+  gFilm.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    draggingFilm = true;
+    startX = e.clientX;
+    startW = film.getBoundingClientRect().width;
+    gFilm.classList.add('is-dragging');
+    document.body.classList.add('annotate-split-dragging');
+    try { gFilm.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  });
+  gFilm.addEventListener('pointermove', (e) => {
+    if (!draggingFilm) return;
+    const delta = e.clientX - startX;
+    const next = Math.min(320, Math.max(96, filmInvert() ? startW - delta : startW + delta));
+    _annotateApplyWidths(next, null);
+  });
+  gFilm.addEventListener('pointerup', stopFilm);
+  gFilm.addEventListener('pointercancel', stopFilm);
+  gFilm.addEventListener('dblclick', () => {
+    _annotateApplyWidths(_ANN_FILM_DEFAULT, null);
+    try { localStorage.setItem(_ANN_FILM_KEY, String(_ANN_FILM_DEFAULT)); } catch (_) { /* ignore */ }
+  });
+
+  _bindAnnotateGutter(gRight, right, {
+    cssVar: '--annotate-right-w',
+    storageKey: _ANN_RIGHT_KEY,
+    defaultPx: _ANN_RIGHT_DEFAULT,
+    minPx: 220,
+    maxPx: 480,
+    invert: true,
+  });
+}
+
