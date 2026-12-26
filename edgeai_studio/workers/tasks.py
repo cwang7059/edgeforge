@@ -12,6 +12,7 @@ from edgeai_studio.label_io import load_sidecar_for_image, save_frames_sidecars
 from edgeai_studio.train_env_bootstrap import BootstrapCancelled, run_bootstrap
 from edgeai_studio.video_frames import default_export_dir, extract_frames
 from edgeai_studio.workers.base import StudioWorker
+from edgeai_studio.coco_export import export_frames_coco
 from edgeai_studio.yolo_export import export_frames_yolo
 
 _DEFAULT_IMAGE_EXTS = (
@@ -49,6 +50,18 @@ class ExportYoloWorker(StudioWorker):
 
     def execute(self) -> dict:
         return export_frames_yolo(self._frames, self._out_dir).to_js_dict()
+
+
+class ExportCocoWorker(StudioWorker):
+    """Write COCO detection package off the UI thread."""
+
+    def __init__(self, frames: list[dict], out_dir: Path, parent=None):
+        super().__init__(parent)
+        self._frames = frames
+        self._out_dir = out_dir
+
+    def execute(self) -> dict:
+        return export_frames_coco(self._frames, self._out_dir).to_js_dict()
 
 
 class FixTrainEnvWorker(StudioWorker):

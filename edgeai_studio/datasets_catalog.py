@@ -230,8 +230,52 @@ def save_dataset_meta(
     }
 
 
+def _list_coco_export_row(child: Path, meta: dict[str, Any], size_b: int, size_label: str) -> dict[str, Any]:
+    """Build catalog row for COCO package (images/ + annotations.json)."""
+    ann = child / "annotations.json"
+    images_dir = child / "images"
+    image_count = 0
+    label_count = 0
+    class_names: list[str] = []
+    try:
+        if images_dir.is_dir():
+            image_count = sum(1 for p in images_dir.iterdir() if p.suffix.lower() in _IMAGE_EXTS)
+    except OSError:
+        image_count = 0
+    try:
+        raw = json.loads(ann.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            anns = raw.get("annotations") if isinstance(raw.get("annotations"), list) else []
+            cats = raw.get("categories") if isinstance(raw.get("categories"), list) else []
+            label_count = len(anns)
+            class_names = [
+                str(c.get("name") or "").strip()
+                for c in cats
+                if isinstance(c, dict) and str(c.get("name") or "").strip()
+            ]
+    except Exception:  # noqa: BLE001
+        pass
+    display = str(meta.get("display_name") or "").strip() or child.name
+    return {
+        "name": display,
+        "folder_name": child.name,
+        "note": str(meta.get("note") or ""),
+        "root": str(child.resolve()),
+        "data_yaml": "",
+        "annotations_json": str(ann.resolve()) if ann.is_file() else "",
+        "format": "coco",
+        "image_count": image_count,
+        "label_count": label_count,
+        "class_names": class_names,
+        "size_bytes": size_b,
+        "size_label": size_label,
+        "modified_at": _mtime_iso(child),
+        "ok": ann.is_file() and image_count > 0,
+    }
+
+
 def list_exported_datasets(*, limit: int = 200) -> list[dict[str, Any]]:
-    """Scan DATASETS_DIR for folders that contain a valid-ish data.yaml."""
+    """Scan DATASETS_DIR for YOLO (data.yaml) and COCO (annotations.json) exports."""
     limit = max(1, min(int(limit or 200), 500))
     root = DATASETS_DIR
     if not root.is_dir():
@@ -247,11 +291,6 @@ def list_exported_datasets(*, limit: int = 200) -> list[dict[str, Any]]:
     for child in children:
         if not child.is_dir():
             continue
-        yaml = child / "data.yaml"
-        if not yaml.is_file():
-            yaml = child / "data.yml"
-        if not yaml.is_file():
-            continue
         try:
             mtime = child.stat().st_mtime
         except OSError:
@@ -261,51 +300,63 @@ def list_exported_datasets(*, limit: int = 200) -> list[dict[str, Any]]:
         size_label = (
             f"{size_b / (1024 ** 2):.1f} MB" if size_b >= 1024**2 else f"{max(1, size_b // 1024)} KB"
         )
-        try:
-            info = inspect_train_dataset(yaml)
-            display = str(meta.get("display_name") or "").strip() or (
-                info.display_name or child.name
-            )
-            rows.append(
-                (
-                    mtime,
-                    {
-                        "name": display,
-                        "folder_name": child.name,
-                        "note": str(meta.get("note") or ""),
-                        "root": info.root or str(child.resolve()),
-                        "data_yaml": info.data_yaml,
-                        "image_count": int(info.image_count or 0),
-                        "label_count": int(info.label_count or 0),
-                        "class_names": list(info.class_names or ()),
-                        "size_bytes": size_b,
-                        "size_label": size_label,
-                        "modified_at": _mtime_iso(child),
-                        "ok": True,
-                    },
+
+        yaml = child / "data.yaml"
+        if not yaml.is_file():
+            yaml = child / "data.yml"
+        if yaml.is_file():
+            try:
+                info = inspect_train_dataset(yaml)
+                display = str(meta.get("display_name") or "").strip() or (
+                    info.display_name or child.name
                 )
-            )
-        except Exception:  # noqa: BLE001
-            display = str(meta.get("display_name") or "").strip() or child.name
-            rows.append(
-                (
-                    mtime,
-                    {
-                        "name": display,
-                        "folder_name": child.name,
-                        "note": str(meta.get("note") or ""),
-                        "root": str(child.resolve()),
-                        "data_yaml": str(yaml.resolve()),
-                        "image_count": 0,
-                        "label_count": 0,
-                        "class_names": [],
-                        "size_bytes": size_b,
-                        "size_label": size_label,
-                        "modified_at": _mtime_iso(child),
-                        "ok": False,
-                    },
+                rows.append(
+                    (
+                        mtime,
+                        {
+                            "name": display,
+                            "folder_name": child.name,
+                            "note": str(meta.get("note") or ""),
+                            "root": info.root or str(child.resolve()),
+                            "data_yaml": info.data_yaml,
+                            "format": "yolo",
+                            "image_count": int(info.image_count or 0),
+                            "label_count": int(info.label_count or 0),
+                            "class_names": list(info.class_names or ()),
+                            "size_bytes": size_b,
+                            "size_label": size_label,
+                            "modified_at": _mtime_iso(child),
+                            "ok": True,
+                        },
+                    )
                 )
-            )
+            except Exception:  # noqa: BLE001
+                display = str(meta.get("display_name") or "").strip() or child.name
+                rows.append(
+                    (
+                        mtime,
+                        {
+                            "name": display,
+                            "folder_name": child.name,
+                            "note": str(meta.get("note") or ""),
+                            "root": str(child.resolve()),
+                            "data_yaml": str(yaml.resolve()),
+                            "format": "yolo",
+                            "image_count": 0,
+                            "label_count": 0,
+                            "class_names": [],
+                            "size_bytes": size_b,
+                            "size_label": size_label,
+                            "modified_at": _mtime_iso(child),
+                            "ok": False,
+                        },
+                    )
+                )
+            continue
+
+        # COCO package: annotations.json + images/
+        if (child / "annotations.json").is_file():
+            rows.append((mtime, _list_coco_export_row(child, meta, size_b, size_label)))
 
     rows.sort(key=lambda x: x[0], reverse=True)
     return [r for _, r in rows[:limit]]

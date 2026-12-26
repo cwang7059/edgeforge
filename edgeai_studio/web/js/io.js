@@ -85,9 +85,37 @@ function executeRealExport() {
     studioBridge('studio://export-yolo');
     return;
   }
+  if (fmt === 'coco') {
+    if (_exportingYolo) { showToast('正在导出，请稍候…'); return; }
+    if (location.protocol !== 'file:') {
+      showToast('请在桌面壳中导出 COCO 工程包');
+      return;
+    }
+    _exportingYolo = true;
+    showToast(`正在导出 ${list.length} 张为 COCO 工程…`);
+    studioBridge('studio://export-coco');
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: fmt, annotations: list }, null, 2)], { type:'application/json' }));
   a.download = `edgeai_export_${fmt}.json`; a.click(); closeModal('exportModal'); showToast(`已导出 ${list.length} 条数据`);
+}
+
+function onExportCocoResult(info) {
+  _exportingYolo = false;
+  _exportScopeOverride = null;
+  if (!info) return;
+  if (!info.ok) {
+    showToast(info.message || 'COCO 导出失败');
+    return;
+  }
+  closeModal('exportModal');
+  showToast(info.message || 'COCO 导出完成');
+  if (typeof switchDatasetTab === 'function') _datasetTab = 'exports';
+  if (typeof requestExportedDatasetsList === 'function') requestExportedDatasetsList();
+  if (info.root) {
+    studioBridge(`studio://open-path?path=${encodeURIComponent(info.root)}`);
+  }
 }
 
 function onExportYoloResult(info) {
@@ -141,8 +169,8 @@ function switchDatasetTab(tab) {
   const btnE = document.getElementById('ds-tab-exports');
   if (samples) samples.classList.toggle('hidden', _datasetTab !== 'samples');
   if (exports) exports.classList.toggle('hidden', _datasetTab !== 'exports');
-  const on = 'px-3 py-1.5 rounded-md bg-blue-600 text-white text-[12px] font-medium transition';
-  const off = 'px-3 py-1.5 rounded-md text-slate-400 hover:text-blue-400 text-[12px] transition';
+  const on = 'px-3.5 py-1.5 rounded-md bg-slate-800 text-slate-100 text-[12px] font-medium transition';
+  const off = 'px-3.5 py-1.5 rounded-md text-slate-500 hover:text-slate-300 text-[12px] transition';
   if (btnS) btnS.className = _datasetTab === 'samples' ? on : off;
   if (btnE) btnE.className = _datasetTab === 'exports' ? on : off;
   if (_datasetTab === 'exports') requestExportedDatasetsList();
@@ -163,41 +191,58 @@ function onExportedDatasetsListed(info) {
   el.dataset.loaded = '1';
   const list = (info && info.ok && Array.isArray(info.datasets)) ? info.datasets : [];
   if (!info || !info.ok) {
-    el.innerHTML = `<div class="py-6 text-center text-rose-400 text-[13px]">${(info && info.message) || '加载失败'}</div>`;
+    el.innerHTML = `<div class="py-10 text-center text-rose-400 text-[13px]">${(info && info.message) || '加载失败'}</div>`;
     return;
   }
   if (!list.length) {
-    el.innerHTML = '<div class="py-6 text-center text-slate-500 text-[13px]">暂无历史导出。在标注页「保存并导出」YOLO 后会出现在这里。</div>';
+    el.innerHTML = '<div class="py-10 text-center text-slate-500 text-[13px]">暂无导出记录。在标注页完成导出后会出现在这里。</div>';
     return;
   }
   el.innerHTML = list.map((ds) => {
     const root = String(ds.root || '');
+    const isCoco = String(ds.format || '') === 'coco';
     const yaml = String(ds.data_yaml || root);
-    const classes = Array.isArray(ds.class_names) ? ds.class_names.slice(0, 6).join(', ') : '';
-    const more = Array.isArray(ds.class_names) && ds.class_names.length > 6 ? '…' : '';
     const ok = ds.ok !== false;
     const time = _formatExportedDsTime(ds.modified_at);
     const encRoot = encodeURIComponent(root);
     const encYaml = encodeURIComponent(yaml);
+    const shortName = String(ds.name || ds.folder_name || '未命名').trim();
+    const note = String(ds.note || '').trim();
+    const scale = `${ds.image_count || 0} 图 · ${ds.label_count || 0} 标`;
+    const primary = isCoco
+      ? `<button type="button" class="h-7 px-2.5 rounded-md bg-slate-800 text-[11px] text-slate-200 hover:bg-slate-700 transition" onclick="studioBridge('studio://open-path?path=' + '${encRoot}')">打开目录</button>`
+      : `<button type="button" class="h-7 px-2.5 rounded-md bg-blue-600/90 hover:bg-blue-500 text-[11px] text-white font-medium transition" onclick="useExportedDataset(decodeURIComponent('${encYaml}'))">用于训练</button>`;
+    const moreBtns = isCoco
+      ? `
+        <button type="button" class="w-full text-left px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800" onclick="editExportedDatasetMeta(decodeURIComponent('${encRoot}'), ${JSON.stringify(shortName)}, ${JSON.stringify(note)})">备注</button>
+        <button type="button" class="w-full text-left px-2.5 py-1.5 text-[11px] text-rose-400 hover:bg-rose-950/40" data-ds-root="${encRoot}" data-ds-name="${_escDs(shortName)}" onclick="deleteExportedDataset(decodeURIComponent(this.dataset.dsRoot), this.dataset.dsName)">删除</button>`
+      : `
+        <button type="button" class="w-full text-left px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800" onclick="previewExportedDataset(decodeURIComponent('${encYaml}'))">预览标注</button>
+        <button type="button" class="w-full text-left px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800" data-ds-yaml="${encYaml}" data-ds-name="${_escDs(shortName)}" onclick="loadExportedDatasetToWorkbench(decodeURIComponent(this.dataset.dsYaml), this.dataset.dsName)">载入工作台</button>
+        <button type="button" class="w-full text-left px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800" onclick="studioBridge('studio://open-path?path=' + '${encRoot}')">打开目录</button>
+        <button type="button" class="w-full text-left px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-slate-800" onclick="editExportedDatasetMeta(decodeURIComponent('${encRoot}'), ${JSON.stringify(shortName)}, ${JSON.stringify(note)})">备注</button>
+        <button type="button" class="w-full text-left px-2.5 py-1.5 text-[11px] text-rose-400 hover:bg-rose-950/40" data-ds-root="${encRoot}" data-ds-name="${_escDs(shortName)}" onclick="deleteExportedDataset(decodeURIComponent(this.dataset.dsRoot), this.dataset.dsName)">删除</button>`;
     return `
-      <div class="theme-subpanel flex flex-wrap items-start gap-3 px-3.5 py-3 rounded-xl border border-slate-800 bg-[#0B0F17]">
-        <div class="flex-1 min-w-0 space-y-1">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-[13px] font-medium theme-text-main truncate">${_escDs(ds.name)}</span>
-            <span class="text-[10px] ${ok ? 'text-emerald-400' : 'text-amber-400'}">${ok ? '可用' : '需检查'}</span>
-            <span class="text-[11px] text-slate-500 ml-auto">${time}</span>
+      <div class="group grid grid-cols-1 sm:grid-cols-[minmax(0,1.4fr)_7.5rem_5.5rem_6rem_minmax(11rem,auto)] gap-2 sm:gap-3 items-center px-3 py-2.5 hover:bg-slate-900/55 transition" title="${_escDs(root)}">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-[13px] font-medium text-slate-100 truncate">${_escDs(shortName)}</span>
+            <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded border border-slate-700 text-slate-400">${isCoco ? 'COCO' : 'YOLO'}</span>
+            <span class="shrink-0 text-[10px] ${ok ? 'text-emerald-500/90' : 'text-amber-400'}">${ok ? '可用' : '异常'}</span>
           </div>
-          <div class="text-[12px] text-slate-400">图像 ${ds.image_count || 0} · 标签 ${ds.label_count || 0}${ds.size_label ? ` · ${ _escDs(ds.size_label)}` : ''}${classes ? ` · ${ _escDs(classes + more)}` : ''}</div>
-          ${ds.note ? `<div class="text-[11px] text-slate-500 truncate">${_escDs(ds.note)}</div>` : ''}
-          <div class="text-[10px] font-mono text-slate-500 truncate" title="${_escDs(root)}">${_escDs(root)}</div>
+          ${note ? `<div class="text-[11px] text-slate-500 truncate mt-0.5">${_escDs(note)}</div>` : ''}
         </div>
-        <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition" onclick="editExportedDatasetMeta(decodeURIComponent('${encRoot}'), ${JSON.stringify(String(ds.name || ''))}, ${JSON.stringify(String(ds.note || ''))})">备注</button>
-          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-emerald-600/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-600/25 transition" onclick="previewExportedDataset(decodeURIComponent('${encYaml}'))">预览标注</button>
-          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition" onclick="studioBridge('studio://open-path?path=' + '${encRoot}')">打开</button>
-          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-blue-600/20 border border-blue-500/40 text-blue-400 hover:bg-blue-600/30 transition" onclick="useExportedDataset(decodeURIComponent('${encYaml}'))">用于训练</button>
-          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-violet-600/15 border border-violet-500/30 text-violet-300 hover:bg-violet-600/25 transition" data-ds-yaml="${encYaml}" data-ds-name="${_escDs(ds.name)}" onclick="loadExportedDatasetToWorkbench(decodeURIComponent(this.dataset.dsYaml), this.dataset.dsName)">载入工作台</button>
-          <button type="button" class="px-2 py-1 rounded-md text-[11px] bg-rose-600/15 border border-rose-500/30 text-rose-400 hover:bg-rose-600/25 transition" data-ds-root="${encRoot}" data-ds-name="${_escDs(ds.name)}" onclick="deleteExportedDataset(decodeURIComponent(this.dataset.dsRoot), this.dataset.dsName)">删除</button>
+        <div class="text-[12px] tabular-nums text-slate-400">${_escDs(scale)}</div>
+        <div class="text-[12px] tabular-nums text-slate-500">${_escDs(ds.size_label || '—')}</div>
+        <div class="text-[12px] tabular-nums text-slate-500">${_escDs(time || '—')}</div>
+        <div class="flex items-center justify-end gap-1.5">
+          ${primary}
+          <details class="relative ds-export-more">
+            <summary class="list-none h-7 w-7 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer select-none" title="更多">⋯</summary>
+            <div class="absolute right-0 top-full mt-1 z-20 min-w-[8.5rem] py-1 rounded-lg border border-slate-700 bg-[#0f1520] shadow-xl shadow-black/40">
+              ${moreBtns}
+            </div>
+          </details>
         </div>
       </div>`;
   }).join('');
@@ -362,11 +407,14 @@ function renderDatasetGrid() {
     return;
   }
   document.getElementById('datasetGrid').innerHTML = frames.map((f, idx) => `
-    <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-lg overflow-hidden">
-      <div class="relative aspect-[4/3] bg-[#1e2022]">${thumbMediaHtml(f, { stroke: 1.1 })}
-        ${f.boxes.length ? `<div class="absolute top-1 left-1 px-1 rounded bg-black/65 text-[9px] font-mono text-slate-200 z-[1]">${f.boxes.length}框</div>` : ''}
+    <div class="rounded-lg overflow-hidden border border-slate-800 bg-[#0B0F17] hover:border-slate-600 transition">
+      <div class="relative aspect-[4/3] bg-[#151a24]">${thumbMediaHtml(f, { stroke: 1.1 })}
+        ${f.boxes.length ? `<div class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] tabular-nums text-slate-200 z-[1]">${f.boxes.length}</div>` : ''}
       </div>
-      <div class="p-2 flex justify-between"><span class="font-mono text-[11px] truncate max-w-[90px]">${f.shortName}</span><button onclick="selectFrame(${idx}); switchPage('annotate');" class="text-blue-400">去标注 →</button></div>
+      <div class="px-2 py-1.5 flex items-center justify-between gap-2">
+        <span class="font-mono text-[11px] text-slate-400 truncate" title="${_escDs(f.fullName || f.shortName)}">${_escDs(f.shortName)}</span>
+        <button type="button" onclick="selectFrame(${idx}); switchPage('annotate');" class="shrink-0 text-[11px] text-blue-400 hover:text-blue-300">标注</button>
+      </div>
     </div>`).join('');
 }
 

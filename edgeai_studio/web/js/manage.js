@@ -519,6 +519,54 @@ function onDatasetMetaSaved(info) {
   showToast((info && info.message) || (info && info.ok ? '已保存' : '保存失败'));
 }
 
+function requestPretrainedList() {
+  const el = document.getElementById('pretrainedList');
+  if (el) {
+    el.classList.remove('hidden');
+    el.innerHTML = '<div class="py-2 text-center text-slate-500 text-[12px]">加载中…</div>';
+  }
+  studioBridge('studio://pretrained-list');
+}
+
+function onPretrainedListed(info) {
+  const el = document.getElementById('pretrainedList');
+  if (!el) return;
+  el.classList.remove('hidden');
+  const list = (info && info.ok && Array.isArray(info.weights)) ? info.weights : [];
+  if (!info || !info.ok) {
+    el.innerHTML = `<div class="py-2 text-center text-rose-400 text-[12px]">${(info && info.message) || '加载失败'}</div>`;
+    return;
+  }
+  if (!list.length) {
+    el.innerHTML = '<div class="py-2 text-center text-slate-500 text-[12px]">暂无缓存权重（userdata/pretrained）</div>';
+    return;
+  }
+  el.innerHTML = list.map((w) => {
+    const enc = encodeURIComponent(w.path || '');
+    return `
+      <div class="flex items-center gap-2 text-[12px] px-2 py-1.5 rounded-md bg-[#0B0F17] border border-slate-800">
+        <div class="min-w-0 flex-1">
+          <div class="font-mono truncate text-slate-200">${_escMgmt(w.name)}</div>
+          <div class="text-[10px] text-slate-500">${w.size_label || ''}</div>
+        </div>
+        <button type="button" class="px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-white" onclick="studioBridge('studio://open-path?path=' + '${enc}')">打开</button>
+        <button type="button" class="px-1.5 py-0.5 rounded text-[10px] text-rose-400" data-path="${enc}" data-name="${_escMgmt(w.name)}" onclick="deletePretrainedWeight(decodeURIComponent(this.dataset.path), this.dataset.name)">删除</button>
+      </div>`;
+  }).join('');
+}
+
+async function deletePretrainedWeight(path, name) {
+  const ok = await studioConfirm(`删除缓存权重「${name || path}」？下次训练会重新下载。`, {
+    title: '删除权重缓存', okText: '删除', cancelText: '取消', danger: true,
+  });
+  if (!ok) return;
+  studioBridge(`studio://pretrained-delete?path=${encodeURIComponent(path)}`);
+}
+
+function onPretrainedDeleted(info) {
+  showToast((info && info.message) || (info && info.ok ? '已删除' : '删除失败'));
+}
+
 function _escMgmt(s) {
   return String(s || '')
     .replace(/&/g, '&amp;')

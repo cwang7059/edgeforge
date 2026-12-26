@@ -19,8 +19,10 @@ from edgeai_studio.session_archives import (
 from edgeai_studio.studio_manage import (
     cleanup_storage,
     create_backup,
+    delete_pretrained,
     delete_train_run,
     list_backups,
+    list_pretrained,
     list_train_runs,
     storage_stats,
     verify_backup,
@@ -357,3 +359,20 @@ class ManageController:
         if url is not None:
             path = unquote((QUrlQuery(url).queryItemValue("path") or "").strip())
         self.host._call_js("onBackupVerified", verify_backup(path))
+
+    def list_pretrained_weights(self) -> None:
+        items = list_pretrained()
+        self.host._call_js(
+            "onPretrainedListed",
+            {"ok": True, "weights": items, "count": len(items)},
+        )
+
+    def delete_pretrained_weight(self, url: QUrl | None = None) -> None:
+        path = ""
+        if url is not None:
+            path = unquote((QUrlQuery(url).queryItemValue("path") or "").strip())
+        result = delete_pretrained(path)
+        self.host._call_js("onPretrainedDeleted", result)
+        if result.get("ok"):
+            self.list_pretrained_weights()
+            self.storage_stats()

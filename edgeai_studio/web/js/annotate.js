@@ -1603,6 +1603,39 @@ function frameHasAnnotations(f) {
   return !!(f && Array.isArray(f.boxes) && f.boxes.length > 0);
 }
 
+async function recycleHardExamples() {
+  const rejects = frames.filter((f) => f && f.status === 'reject');
+  if (!rejects.length) {
+    showToast('没有不合格样本可回流');
+    return;
+  }
+  const keepOnly = await studioConfirm(
+    `共 ${rejects.length} 张不合格。是否仅保留这些难例到工作台？\n（取消=仅筛选查看，不改队列）`,
+    { title: '难例回流', okText: '仅保留难例', cancelText: '仅筛选查看' },
+  );
+  if (keepOnly) {
+    frames = rejects.slice();
+    currentIndex = 0;
+    selectedBoxId = frames[0]?.boxes?.[0]?.id || null;
+  }
+  if (typeof setFilter === 'function') setFilter('reject');
+  // 挂到新任务批次，便于后续导出/复训
+  _pendingTaskPayload = {
+    name: `难例回流_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`,
+    note: `从工作台回流 ${rejects.length} 张不合格样本`,
+    source: 'hard_example',
+  };
+  if (typeof studioBridge === 'function') studioBridge('studio://tasks-create');
+  if (typeof saveCurrentTaskQc === 'function') {
+    setTimeout(() => saveCurrentTaskQc(), 400);
+  }
+  renderAll();
+  if (typeof renderDatasetGrid === 'function') renderDatasetGrid();
+  showToast(keepOnly
+    ? `已回流 ${rejects.length} 张难例到工作台，并创建任务`
+    : `已筛选 ${rejects.length} 张不合格，并创建难例任务`);
+}
+
 function setStatus(s) {
   if (!frames.length) {
     showToast('请先导入样本');

@@ -13,6 +13,7 @@ from edgeai_studio.paths import (
     DATASETS_DIR,
     DEVICES_PATH,
     HISTORY_DB_PATH,
+    PRETRAINED_DIR,
     STUDIO_PREFS_PATH,
     TRAIN_RUNS_DIR,
     USERDATA_DIR,
@@ -118,6 +119,7 @@ def storage_stats() -> dict[str, Any]:
     parts = {
         "datasets": DATASETS_DIR,
         "train_runs": TRAIN_RUNS_DIR,
+        "pretrained": PRETRAINED_DIR,
         "video_frames": VIDEO_FRAMES_DIR,
         "archives": ARCHIVES_DIR,
         "history_db": HISTORY_DB_PATH,
@@ -134,6 +136,7 @@ def storage_stats() -> dict[str, Any]:
                 "label": {
                     "datasets": "导出数据集",
                     "train_runs": "训练产物",
+                    "pretrained": "预训练权重缓存",
                     "video_frames": "视频抽帧",
                     "archives": "会话归档",
                     "history_db": "复盘数据库",
@@ -352,3 +355,61 @@ def verify_backup(path: str | Path) -> dict[str, Any]:
         return {"ok": False, "message": "不是有效的 zip 备份"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"校验失败：{exc}"}
+
+
+def list_pretrained(*, limit: int = 100) -> list[dict[str, Any]]:
+    """List cached weight files under userdata/pretrained."""
+    limit = max(1, min(int(limit or 100), 200))
+    if not PRETRAINED_DIR.is_dir():
+        return []
+    rows: list[tuple[float, dict[str, Any]]] = []
+    try:
+        files = [
+            p
+            for p in PRETRAINED_DIR.iterdir()
+            if p.is_file() and p.suffix.lower() in {".pt", ".pth", ".onnx", ".engine"}
+        ]
+    except OSError:
+        return []
+    for p in files:
+        try:
+            st = p.stat()
+            mtime = st.st_mtime
+            size = st.st_size
+        except OSError:
+            continue
+        rows.append(
+            (
+                mtime,
+                {
+                    "name": p.name,
+                    "path": str(p.resolve()),
+                    "size_bytes": size,
+                    "size_label": _fmt_bytes(size),
+                    "modified_at": _mtime_iso(p),
+                },
+            )
+        )
+    rows.sort(key=lambda x: x[0], reverse=True)
+    return [r for _, r in rows[:limit]]
+
+
+def delete_pretrained(path: str | Path) -> dict[str, Any]:
+    raw = str(path or "").strip()
+    if not raw:
+        return {"ok": False, "message": "缺少权重路径"}
+    target = Path(raw).expanduser().resolve()
+    try:
+        target.relative_to(PRETRAINED_DIR.resolve())
+    except ValueError:
+        return {"ok": False, "message": "只能删除 userdata/pretrained/ 下的文件"}
+    if not target.is_file():
+        return {"ok": False, "message": "文件不存在"}
+    try:
+        target.unlink()
+        part = target.with_suffix(target.suffix + ".part")
+        if part.is_file():
+            part.unlink(missing_ok=True)
+    except OSError as exc:
+        return {"ok": False, "message": f"删除失败：{exc}"}
+    return {"ok": True, "message": f"已删除权重 {target.name}", "path": str(target)}

@@ -16,7 +16,8 @@ from edgeai_studio.datasets_catalog import (
 )
 from edgeai_studio.history_db import append_event
 from edgeai_studio.train_dataset import inspect_train_dataset
-from edgeai_studio.workers import ExportYoloWorker, SaveLabelsWorker
+from edgeai_studio.coco_export import default_coco_export_root
+from edgeai_studio.workers import ExportCocoWorker, ExportYoloWorker, SaveLabelsWorker
 from edgeai_studio.yolo_export import default_export_root
 
 if TYPE_CHECKING:
@@ -28,6 +29,7 @@ class LabelIoController:
         self.host = host
         self._save_worker: SaveLabelsWorker | None = None
         self._export_yolo_worker: ExportYoloWorker | None = None
+        self._export_coco_worker: ExportCocoWorker | None = None
 
     def _safe_call_js(self, fn: str, payload: dict | None = None) -> None:
         """Ignore callbacks after the web view is already torn down (e.g. window close)."""
@@ -258,6 +260,111 @@ class LabelIoController:
 
     def _on_export_yolo_thread_finished(self):
         self._export_yolo_worker = None
+
+    def export_coco(self):
+        """Export selected frames as COCO package under userdata/datasets."""
+        if (
+            self._export_coco_worker is not None
+            and self._export_coco_worker.isRunning()
+        ):
+            self.host._call_js(
+                "onExportCocoResult",
+                {"ok": False, "message": "正在导出，请稍候…"},
+            )
+            return
+        fetch_json(
+            self.host.view.page(),
+            "getSavePayload",
+            self._on_export_coco_payload_json,
+            on_error=lambda msg: self.host._call_js(
+                "onExportCocoResult", {"ok": False, "message": msg}
+            ),
+        )
+
+    def _on_export_coco_payload_json(self, payload):
+        if not payload or not isinstance(payload, dict):
+            self.host._call_js(
+                "onExportCocoResult",
+                {"ok": False, "message": "没有可导出的标注数据"},
+            )
+            return
+        frames = payload.get("frames") or []
+        if not frames:
+            self.host._call_js(
+                "onExportCocoResult",
+                {"ok": False, "message": "当前范围内没有可导出的样本"},
+            )
+            return
+        out_dir = default_coco_export_root()
+        worker = ExportCocoWorker(frames, out_dir, parent=self.host)
+        self._export_coco_worker = wire_worker(
+            worker,
+            on_ok=self._on_export_coco_ok,
+            on_failed=self._on_export_coco_failed,
+            on_finished=self._on_export_coco_thread_finished,
+        )
+
+    def _on_export_coco_ok(self, result: dict):
+        info = result or {}
+        root = str(info.get("root") or "")
+        message = str(info.get("message") or "COCO 导出完成")
+        try:
+            from edgeai_studio.studio_tasks import get_current_task, link_path_to_current
+
+            cur = get_current_task()
+            if root:
+                link_path_to_current("dataset", root)
+            append_event(
+                kind="annotate_export",
+                title="导出 COCO 工程"
+                + (f" · {cur['name']}" if cur else ""),
+                summary=message,
+                status="ok",
+                detail={
+                    "image_count": info.get("image_count"),
+                    "annotation_count": info.get("annotation_count"),
+                    "annotations_json": info.get("annotations_json") or "",
+                    "task_id": (cur or {}).get("id") or "",
+                    "task_name": (cur or {}).get("name") or "",
+                    "format": "coco",
+                },
+                path=root,
+            )
+        except Exception:  # noqa: BLE001
+            append_event(
+                kind="annotate_export",
+                title="导出 COCO 工程",
+                summary=message,
+                status="ok",
+                detail={"format": "coco"},
+                path=root,
+            )
+        self.host._call_js(
+            "onExportCocoResult",
+            {
+                "ok": True,
+                "message": message,
+                "root": root,
+                "annotations_json": info.get("annotations_json") or "",
+                "image_count": info.get("image_count") or 0,
+                "annotation_count": info.get("annotation_count") or 0,
+            },
+        )
+
+    def _on_export_coco_failed(self, message: str):
+        append_event(
+            kind="annotate_export",
+            title="导出 COCO 失败",
+            summary=str(message or "导出失败"),
+            status="fail",
+        )
+        self.host._call_js(
+            "onExportCocoResult",
+            {"ok": False, "message": f"导出失败：{message}"},
+        )
+
+    def _on_export_coco_thread_finished(self):
+        self._export_coco_worker = None
 
     def list_exported_datasets(self, url: QUrl | None = None) -> None:
         limit = 200

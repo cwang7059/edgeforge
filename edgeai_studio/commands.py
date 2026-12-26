@@ -73,6 +73,13 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         js_ok="onExportYoloResult",
     ),
     CommandSpec(
+        "export-coco",
+        "导出 COCO 工程包",
+        "io",
+        js_getter="getSavePayload",
+        js_ok="onExportCocoResult",
+    ),
+    CommandSpec(
         "session-save",
         "保存标注工作台草稿",
         "io",
@@ -195,6 +202,18 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         "校验备份 zip 完整性",
         "manage",
         js_ok="onBackupVerified",
+    ),
+    CommandSpec(
+        "pretrained-list",
+        "列出预训练权重缓存",
+        "manage",
+        js_ok="onPretrainedListed",
+    ),
+    CommandSpec(
+        "pretrained-delete",
+        "删除预训练权重缓存",
+        "manage",
+        js_ok="onPretrainedDeleted",
     ),
     CommandSpec(
         "tasks-list",

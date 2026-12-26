@@ -68,11 +68,72 @@ function onAIModelHubChanged(info) {
   if (info.message) showToast(info.message);
 }
 
+function _aiConflictMode() {
+  const el = document.getElementById('aiConflictMode');
+  const v = String(el?.value || 'replace');
+  return (v === 'append' || v === 'merge') ? v : 'replace';
+}
+
+function _boxIoU(a, b) {
+  if (!a || !b) return 0;
+  const ax2 = (Number(a.x) || 0) + (Number(a.w) || 0);
+  const ay2 = (Number(a.y) || 0) + (Number(a.h) || 0);
+  const bx2 = (Number(b.x) || 0) + (Number(b.w) || 0);
+  const by2 = (Number(b.y) || 0) + (Number(b.h) || 0);
+  const x1 = Math.max(Number(a.x) || 0, Number(b.x) || 0);
+  const y1 = Math.max(Number(a.y) || 0, Number(b.y) || 0);
+  const x2 = Math.min(ax2, bx2);
+  const y2 = Math.min(ay2, by2);
+  const iw = Math.max(0, x2 - x1);
+  const ih = Math.max(0, y2 - y1);
+  const inter = iw * ih;
+  if (inter <= 0) return 0;
+  const areaA = Math.max(0, Number(a.w) || 0) * Math.max(0, Number(a.h) || 0);
+  const areaB = Math.max(0, Number(b.w) || 0) * Math.max(0, Number(b.h) || 0);
+  const uni = areaA + areaB - inter;
+  return uni > 0 ? inter / uni : 0;
+}
+
+function _isManualBox(b) {
+  const src = String((b && b.source) || '');
+  return !src || /人工|手动画|复制/.test(src) || src === 'manual';
+}
+
+/** Merge AI boxes into existing: drop new boxes overlapping kept ones (IoU≥0.45). */
+function _mergeAiBoxes(existing, incoming, { iouThresh = 0.45 } = {}) {
+  const kept = (Array.isArray(existing) ? existing : []).map((b) => ({ ...b }));
+  const add = [];
+  for (const nb of (Array.isArray(incoming) ? incoming : [])) {
+    if (!nb) continue;
+    const nbRect = !nb.type || nb.type === 'rect';
+    if (!nbRect) { add.push(nb); continue; }
+    let conflict = null;
+    for (const ob of kept) {
+      const obRect = !ob.type || ob.type === 'rect';
+      if (!obRect) continue;
+      if (_boxIoU(ob, nb) < iouThresh) continue;
+      conflict = ob;
+      break;
+    }
+    if (!conflict) {
+      add.push(nb);
+      continue;
+    }
+    // Prefer manual / higher confidence existing; otherwise replace with AI
+    const oldConf = conflict.conf != null ? Number(conflict.conf) : 1;
+    const newConf = nb.conf != null ? Number(nb.conf) : 0;
+    if (_isManualBox(conflict) || oldConf >= newConf) continue;
+    const idx = kept.indexOf(conflict);
+    if (idx >= 0) kept.splice(idx, 1, nb);
+  }
+  return kept.concat(add);
+}
+
 function getAIInferPayload() {
   const sel = document.getElementById('aiModelSelect');
   const hubSel = document.getElementById('aiModelHubSelect');
   const conf = Number(document.getElementById('confSlider')?.value || 0.5);
-  const replace = !!document.getElementById('aiReplaceToggle')?.checked;
+  const conflict = _aiConflictMode();
   let paths = [];
   if (_aiInferMode === 'batch') {
     paths = frames.filter(f => f && f.path && !(f.boxes && f.boxes.length)).map(f => f.path);
@@ -84,7 +145,9 @@ function getAIInferPayload() {
     config_file: sel?.value || '',
     model_hub: hubSel?.value === 'github' ? 'github' : 'modelscope',
     conf,
-    replace: _aiInferMode === 'batch' ? true : replace,
+    // backend still uses replace flag; client applies merge/append after
+    replace: _aiInferMode === 'batch' ? true : conflict === 'replace',
+    conflict,
     mode: _aiInferMode,
     paths
   };
@@ -478,7 +541,10 @@ function onAIInferResult(info) {
   const level = info.level || ((info.total_boxes || 0) > 0 ? 'ok' : 'empty');
   const byPath = new Map();
   (info.frames || []).forEach(r => { if (r && r.path) byPath.set(r.path, r); });
-  const replace = info.replace !== false;
+  // 批量空样本强制覆盖空帧；单帧按弹窗冲突策略
+  const conflict = (_aiInferMode === 'batch')
+    ? 'replace'
+    : String(info.conflict || _aiConflictMode() || 'replace');
   let applied = 0;
   let boxCount = 0;
   // 只收录实际检出框上的类别，避免把模型全量 COCO 类灌进标签库
@@ -489,9 +555,14 @@ function onAIInferResult(info) {
     if (r.error) return;
     const boxes = Array.isArray(r.boxes) ? r.boxes : [];
     if (f.path === frames[currentIndex]?.path) pushHistory();
-    if (replace) f.boxes = boxes;
-    else f.boxes = (f.boxes || []).concat(boxes);
-    boxes.forEach(b => { if (b && b.label) labelNames.push(b.label); });
+    if (conflict === 'merge') {
+      f.boxes = _mergeAiBoxes(f.boxes || [], boxes);
+    } else if (conflict === 'append') {
+      f.boxes = (f.boxes || []).concat(boxes);
+    } else {
+      f.boxes = boxes;
+    }
+    (f.boxes || []).forEach(b => { if (b && b.label) labelNames.push(b.label); });
     boxCount += boxes.length;
     applied += 1;
   });

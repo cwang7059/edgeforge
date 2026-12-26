@@ -19,6 +19,7 @@ class AiController:
     def __init__(self, host: "StudioMainWindow"):
         self.host = host
         self._ai_worker: AutoLabelWorker | None = None
+        self._ai_conflict = "replace"
 
     def push_models(self):
         """Push AnyLabeling one-shot detection models into the HTML select."""
@@ -94,7 +95,12 @@ class AiController:
             conf = float(conf) if conf is not None else 0.5
         except (TypeError, ValueError):
             conf = 0.5
-        replace = bool(payload.get("replace", True))
+        conflict = str(payload.get("conflict") or "replace").strip().lower()
+        if conflict not in ("replace", "append", "merge"):
+            conflict = "replace"
+        # 后端仍按 replace 开关推理；append/merge 在前端合并结果
+        replace = conflict == "replace"
+        self._ai_conflict = conflict
         worker = AutoLabelWorker(
             config_file=config_file,
             paths=paths,
@@ -132,6 +138,7 @@ class AiController:
     def _on_ok(self, result: dict):
         payload = dict(result or {})
         payload["ok"] = True
+        payload["conflict"] = getattr(self, "_ai_conflict", None) or "replace"
         self.host._call_js("onAIInferResult", payload)
 
     def _on_failed(self, message: str):
