@@ -565,6 +565,52 @@ function setAnnColor(id, color) {
   renderAll();
 }
 
+function _escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function countBoxesWithLabel(name) {
+  let n = 0;
+  frames.forEach((f) => {
+    (f.boxes || []).forEach((b) => { if (b && b.label === name) n += 1; });
+  });
+  return n;
+}
+
+function usedLabelNames() {
+  const set = new Set();
+  frames.forEach((f) => {
+    (f.boxes || []).forEach((b) => { if (b && b.label) set.add(b.label); });
+  });
+  return set;
+}
+
+function renameBoxesLabel(oldName, newName) {
+  frames.forEach((f) => {
+    (f.boxes || []).forEach((b) => {
+      if (b && b.label === oldName) b.label = newName;
+    });
+  });
+}
+
+function removeBoxesWithLabel(name) {
+  let removed = 0;
+  frames.forEach((f) => {
+    const before = (f.boxes || []).length;
+    f.boxes = (f.boxes || []).filter((b) => b && b.label !== name);
+    removed += before - f.boxes.length;
+  });
+  if (selectedBoxId != null) {
+    const cur = frames[currentIndex]?.boxes || [];
+    if (!cur.some((b) => b.id === selectedBoxId)) selectedBoxId = cur[0]?.id || null;
+  }
+  return removed;
+}
+
 function renderLabelsList() {
   document.getElementById('lblCountBadge').textContent = labels.length;
   const hint = document.getElementById('activeLabelHint');
@@ -582,14 +628,24 @@ function renderLabelsList() {
   const picker = document.getElementById('activeColorPicker');
   if (picker) picker.value = activeColor;
   hint.style.color = activeColor;
-  document.getElementById('labelsList').innerHTML = labels.map((l, idx) => `
-    <div onclick="activeLabel='${l.name}'; renderLabelsList();" class="theme-subpanel flex items-center justify-between p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
-      <div class="flex items-center gap-2">
-        <input type="color" value="${l.color}" onclick="event.stopPropagation()" onchange="setLabelColor(${idx}, this.value)" class="w-6 h-6 rounded cursor-pointer border border-slate-600 bg-transparent p-0" title="标签颜色">
-        <span class="font-medium">${l.name}</span>
+  const used = usedLabelNames();
+  document.getElementById('labelsList').innerHTML = labels.map((l, idx) => {
+    const n = used.has(l.name) ? countBoxesWithLabel(l.name) : 0;
+    const nameHtml = _escapeHtml(l.name);
+    return `
+    <div onclick="activeLabel=labels[${idx}].name; renderLabelsList();" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+      <div class="flex items-center gap-2 min-w-0 flex-1">
+        <input type="color" value="${l.color}" onclick="event.stopPropagation()" onchange="setLabelColor(${idx}, this.value)" class="w-6 h-6 rounded cursor-pointer border border-slate-600 bg-transparent p-0 shrink-0" title="标签颜色">
+        <span class="font-medium truncate" title="${nameHtml}">${nameHtml}</span>
+        <span class="text-[10px] text-slate-500 font-mono shrink-0">${n}</span>
       </div>
-      <button onclick="event.stopPropagation(); labels[${idx}].visible=!labels[${idx}].visible; renderAll();">${l.visible ? '👁' : '🚫'}</button>
-    </div>`).join('');
+      <div class="flex items-center gap-0.5 shrink-0" onclick="event.stopPropagation()">
+        <button type="button" onclick="renameLabel(${idx})" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-blue-300 hover:bg-slate-700/50" title="重命名">✎</button>
+        <button type="button" onclick="labels[${idx}].visible=!labels[${idx}].visible; renderAll();" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-700/50" title="显隐">${l.visible ? '👁' : '🚫'}</button>
+        <button type="button" onclick="deleteLabel(${idx})" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10" title="删除">✕</button>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 function ensureCanAnnotate() {
@@ -600,11 +656,70 @@ function ensureCanAnnotate() {
 
 function addNewLabel() {
   const inp = document.getElementById('newLabelInput'), name = inp.value.trim();
-  if (!name || labels.some(l => l.name === name)) return;
+  if (!name) { showToast('请输入标签名'); return; }
+  if (labels.some(l => l.name === name)) { showToast('标签已存在'); return; }
   const color = document.getElementById('newLabelColor')?.value || palette[labels.length % palette.length];
   labels.push({ name, color, visible: true });
   activeLabel = name; inp.value = '';
   renderLabelsList();
+  showToast(`已添加标签：${name}`);
+}
+
+function renameLabel(idx) {
+  const lbl = labels[idx];
+  if (!lbl) return;
+  const oldName = lbl.name;
+  const next = window.prompt(`重命名标签「${oldName}」：`, oldName);
+  if (next == null) return;
+  const name = String(next).trim();
+  if (!name || name === oldName) return;
+  if (labels.some((l, i) => i !== idx && l.name === name)) {
+    showToast('标签名已存在');
+    return;
+  }
+  const used = countBoxesWithLabel(oldName);
+  lbl.name = name;
+  if (used) renameBoxesLabel(oldName, name);
+  if (activeLabel === oldName) activeLabel = name;
+  renderAll();
+  showToast(used ? `已重命名，并更新 ${used} 个框` : `已重命名：${name}`);
+}
+
+function deleteLabel(idx) {
+  const lbl = labels[idx];
+  if (!lbl) return;
+  const name = lbl.name;
+  const used = countBoxesWithLabel(name);
+  let dropBoxes = false;
+  if (used > 0) {
+    const ok = window.confirm(
+      `标签「${name}」仍被 ${used} 个框使用。\n\n确定：删除标签并移除这些框\n取消：不删除`
+    );
+    if (!ok) return;
+    dropBoxes = true;
+  } else if (!window.confirm(`删除未使用标签「${name}」？`)) {
+    return;
+  }
+  let removed = 0;
+  if (dropBoxes) removed = removeBoxesWithLabel(name);
+  labels.splice(idx, 1);
+  if (activeLabel === name) activeLabel = labels[0]?.name || '';
+  renderAll();
+  showToast(removed ? `已删除标签，并移除 ${removed} 个框` : `已删除标签：${name}`);
+}
+
+function clearUnusedLabels() {
+  if (!labels.length) { showToast('标签库为空'); return; }
+  const used = usedLabelNames();
+  const before = labels.length;
+  const kept = labels.filter((l) => used.has(l.name));
+  const dropped = before - kept.length;
+  if (!dropped) { showToast('没有未使用的标签'); return; }
+  if (!window.confirm(`将清除 ${dropped} 个未使用标签（有框的保留）。继续？`)) return;
+  labels = kept;
+  if (!labels.some((l) => l.name === activeLabel)) activeLabel = labels[0]?.name || '';
+  renderAll();
+  showToast(`已清除 ${dropped} 个未使用标签`);
 }
 
 function saveFrameNote(v) { if (frames[currentIndex]) frames[currentIndex].note = v; }

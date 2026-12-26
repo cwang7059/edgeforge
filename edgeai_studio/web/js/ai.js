@@ -481,7 +481,8 @@ function onAIInferResult(info) {
   const replace = info.replace !== false;
   let applied = 0;
   let boxCount = 0;
-  const labelNames = [...(info.labels || [])];
+  // 只收录实际检出框上的类别，避免把模型全量 COCO 类灌进标签库
+  const labelNames = [];
   frames.forEach(f => {
     if (!f || !f.path || !byPath.has(f.path)) return;
     const r = byPath.get(f.path);
