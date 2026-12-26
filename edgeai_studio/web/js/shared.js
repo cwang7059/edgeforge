@@ -134,12 +134,14 @@ function openAIModal() {
     if (typeof _setAIIndeterminate === 'function') _setAIIndeterminate(true);
     const hint = document.getElementById('aiProgressHint');
     if (hint) {
-      hint.className = 'text-[10px] text-purple-300/90 leading-relaxed animate-pulse';
-      hint.textContent = '任务仍在后台进行 · 进度条滑动表示未卡住，可关窗继续标注';
+      hint.className = 'text-[10px] text-purple-300/90 h-4 leading-4 truncate';
+      hint.textContent = '任务仍在后台 · 进度条滑动表示未卡住';
+      hint.title = hint.textContent;
     }
     if (st && !(st.textContent || '').trim()) {
-      st.className = 'text-[11px] text-purple-300 min-h-[1.25rem] leading-relaxed';
-      st.textContent = '推理进行中…可关闭本窗继续标注';
+      st.className = 'text-[11px] text-purple-300 h-4 leading-4 truncate';
+      st.textContent = '推理进行中…可关窗继续标注';
+      st.title = st.textContent;
     }
     return;
   }

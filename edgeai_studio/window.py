@@ -85,6 +85,11 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         self.deploy_ctl = DeployController(self)
         self.ai_ctl = AiController(self)
         self._cmd_handlers = self._build_command_handlers()
+        try:
+            from edgeai_studio.studio_prefs import apply_model_hub
+            apply_model_hub()
+        except Exception:  # noqa: BLE001
+            pass
 
         proto = Path(prototype_path) if prototype_path else DEFAULT_PROTOTYPE
         if not proto.is_file():
@@ -151,6 +156,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "device-probe": lambda _url: self.deploy_ctl.probe_device_from_ui(),
             "deploy-start": lambda _url: self.deploy_ctl.start_deploy(),
             "ai-models": lambda _url: self.ai_ctl.push_models(),
+            "ai-set-model-hub": lambda url: self.ai_ctl.set_model_hub_from_url(url),
             "ai-run": lambda _url: self.ai_ctl.start_infer(),
         }
 

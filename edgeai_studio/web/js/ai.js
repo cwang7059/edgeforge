@@ -8,20 +8,36 @@ let _aiLastProgressAt = 0;
 let _aiLastMessage = '';
 let _aiLastPhase = '';
 let _aiIndeterminate = false;
-let _aiTipIndex = 0;
+let _aiDownloadPct = null; // 有真实下载进度时不为 null
 
-const _AI_LOAD_TIPS = [
-  '正在加载检测模型，请稍候…',
-  '首次使用可能下载权重，请保持网络畅通',
-  '正在初始化 ONNX 推理引擎…',
-  '模型越大加载越慢，状态条跳动表示仍在工作',
-  '可关闭弹窗继续翻页标注，不影响后台加载',
-];
+function _setTextStable(el, text, { title } = {}) {
+  if (!el || text == null) return;
+  const next = String(text);
+  if (el.textContent !== next) el.textContent = next;
+  const tip = title != null ? String(title) : next;
+  if (el.getAttribute('title') !== tip) el.setAttribute('title', tip);
+}
+
+function _fmtAIBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+  if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(v / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function _syncAIModelHubSelect(hub) {
+  const hubSel = document.getElementById('aiModelHubSelect');
+  if (!hubSel) return;
+  const v = (hub === 'github' || hub === 'modelscope') ? hub : 'modelscope';
+  if (hubSel.value !== v) hubSel.value = v;
+}
 
 function onAIModelsListed(info) {
   const sel = document.getElementById('aiModelSelect');
   const st = document.getElementById('aiInferStatus');
   if (!sel) return;
+  if (info && info.model_hub) _syncAIModelHubSelect(info.model_hub);
   const models = (info && info.models) || [];
   if (!info || !info.ok || !models.length) {
     sel.innerHTML = `<option value="">${(info && info.message) || '暂无可用检测模型'}</option>`;
@@ -36,8 +52,25 @@ function onAIModelsListed(info) {
   if (st) st.textContent = info.message || `已加载 ${models.length} 个模型`;
 }
 
+function onAIModelHubChange() {
+  const hubSel = document.getElementById('aiModelHubSelect');
+  const hub = hubSel?.value === 'github' ? 'github' : 'modelscope';
+  if (location.protocol !== 'file:') {
+    showToast(hub === 'modelscope' ? '已选择魔搭（浏览器预览不落盘）' : '已选择 GitHub（浏览器预览不落盘）');
+    return;
+  }
+  studioBridge('studio://ai-set-model-hub?hub=' + encodeURIComponent(hub));
+}
+
+function onAIModelHubChanged(info) {
+  if (!info) return;
+  if (info.model_hub) _syncAIModelHubSelect(info.model_hub);
+  if (info.message) showToast(info.message);
+}
+
 function getAIInferPayload() {
   const sel = document.getElementById('aiModelSelect');
+  const hubSel = document.getElementById('aiModelHubSelect');
   const conf = Number(document.getElementById('confSlider')?.value || 0.5);
   const replace = !!document.getElementById('aiReplaceToggle')?.checked;
   let paths = [];
@@ -49,6 +82,7 @@ function getAIInferPayload() {
   }
   return {
     config_file: sel?.value || '',
+    model_hub: hubSel?.value === 'github' ? 'github' : 'modelscope',
     conf,
     replace: _aiInferMode === 'batch' ? true : replace,
     mode: _aiInferMode,
@@ -114,7 +148,7 @@ function _armAIPulse() {
   _clearAIPulse();
   _aiPhaseStartedAt = Date.now();
   _aiLastProgressAt = Date.now();
-  _aiTipIndex = 0;
+  _aiDownloadPct = null;
   _aiPulseTimer = setInterval(_tickAIPulse, 1000);
   _tickAIPulse();
 }
@@ -129,41 +163,27 @@ function _tickAIPulse() {
   const elapsedEl = document.getElementById('aiDockElapsed');
   const hintEl = document.getElementById('aiDockHint');
   const modalHint = document.getElementById('aiProgressHint');
-  const labelEl = document.getElementById('aiProgressLabel');
   const waitTxt = _fmtAIWait(sec);
-  if (elapsedEl) elapsedEl.textContent = `已等待 ${waitTxt}`;
+  // 只刷新等待时间；不改进度条、不轮换提示（避免闪烁）
+  _setTextStable(elapsedEl, `已等待 ${waitTxt}`);
 
-  const loadingLike = /load|download|status|start|排队|提交|加载|下载/i.test(_aiLastPhase || '');
-  if (loadingLike || _aiIndeterminate || silent > 2500) {
-    _setAIIndeterminate(true);
-    const tip = _AI_LOAD_TIPS[_aiTipIndex % _AI_LOAD_TIPS.length];
-    _aiTipIndex += 1;
-    if (hintEl) {
-      hintEl.textContent = silent > 8000
-        ? `${tip}（超过 8 秒无新进度属正常，大模型首次加载更久）`
-        : tip;
-    }
-    if (modalHint) {
-      modalHint.textContent = silent > 8000
-        ? `${tip} · 已等待 ${waitTxt}（属正常，请稍候）`
-        : `${tip} · 已等待 ${waitTxt}`;
-      modalHint.className = 'text-[10px] text-purple-300/90 leading-relaxed animate-pulse';
-    }
-    if (labelEl) labelEl.textContent = `加载模型 · ${waitTxt}`;
-    // 前端兜底：后端心跳未到时，也不让状态停在一句「加载模型」+ 0%
-    const detail = _aiLastMessage
-      ? `${_aiLastMessage.replace(/\s*·\s*已等待.*/, '')} · 已等待 ${waitTxt}`
-      : `加载中 · 已等待 ${waitTxt} · ${tip}`;
-    const detailEl = document.getElementById('aiDockDetail');
-    const st = document.getElementById('aiInferStatus');
-    if (detailEl) detailEl.textContent = detail;
-    if (st) {
-      st.className = 'text-[11px] text-purple-300 min-h-[1.25rem] leading-relaxed';
-      st.textContent = detail;
-    }
-  } else if (elapsedEl) {
-    elapsedEl.textContent = `可继续标注 · ${waitTxt}`;
-    if (modalHint) modalHint.className = 'text-[10px] text-slate-500 leading-relaxed';
+  const downloading = _aiDownloadPct != null || _aiLastPhase === '下载';
+  if (downloading) {
+    _setTextStable(hintEl, '显示真实下载百分比');
+    _setTextStable(modalHint, '显示真实下载百分比');
+    if (modalHint) modalHint.className = 'text-[10px] text-slate-500 h-4 leading-4 truncate';
+    return;
+  }
+
+  // 加载阶段无字节进度：保持不定进度条，提示固定不轮换
+  if (_aiIndeterminate || /加载|排队|提交|开始/i.test(_aiLastPhase || '') || silent > 4000) {
+    if (!_aiIndeterminate) _setAIIndeterminate(true);
+    const hint = silent > 12000
+      ? '首次加载较久属正常，可关窗继续标注'
+      : '进度条滑动表示仍在加载';
+    _setTextStable(hintEl, hint);
+    _setTextStable(modalHint, hint);
+    if (modalHint) modalHint.className = 'text-[10px] text-slate-500 h-4 leading-4 truncate';
   }
 }
 
@@ -182,9 +202,9 @@ function _paintAIStatusDock({
   const bar = document.getElementById('aiDockBar');
   const pctEl = document.getElementById('aiDockPct');
   const dot = document.getElementById('aiDockDot');
-  if (titleEl && title != null) titleEl.textContent = title;
-  if (detailEl && detail != null) detailEl.textContent = detail;
-  if (phaseEl && phase != null) phaseEl.textContent = phase;
+  _setTextStable(titleEl, title);
+  _setTextStable(detailEl, detail);
+  _setTextStable(phaseEl, phase);
   if (indeterminate != null) _setAIIndeterminate(indeterminate);
   if (!_aiIndeterminate && percent != null && Number.isFinite(Number(percent))) {
     const p = Math.max(0, Math.min(100, Math.round(Number(percent))));
@@ -194,12 +214,12 @@ function _paintAIStatusDock({
   if (dot) {
     const busy = tone === 'busy';
     dot.className = busy
-      ? 'mt-1 w-2.5 h-2.5 rounded-full bg-purple-400 animate-pulse shrink-0 ring-4 ring-purple-400/20'
+      ? 'w-2.5 h-2.5 rounded-full bg-purple-400 animate-pulse shrink-0 ring-4 ring-purple-400/20'
       : tone === 'ok'
-        ? 'mt-1 w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 ring-4 ring-emerald-400/20'
+        ? 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 ring-4 ring-emerald-400/20'
         : tone === 'empty'
-          ? 'mt-1 w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 ring-4 ring-amber-400/20'
-          : 'mt-1 w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0 ring-4 ring-rose-400/20';
+          ? 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 ring-4 ring-amber-400/20'
+          : 'w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0 ring-4 ring-rose-400/20';
   }
 }
 
@@ -208,6 +228,7 @@ function _setAIBusy(busy) {
   StudioUI.setBusy('aiRunBtn', busy, { cursor: false });
   _setAIToolbarBusy(busy);
   if (busy) {
+    _aiDownloadPct = null;
     _clearAIDockHideTimer();
     _armAIPulse();
     _paintAIStatusDock({
@@ -219,6 +240,7 @@ function _setAIBusy(busy) {
       indeterminate: true,
     });
   } else {
+    _aiDownloadPct = null;
     _clearAIPulse();
     _setAIIndeterminate(false);
   }
@@ -235,8 +257,8 @@ function _beginAIInfer(mode, statusText) {
     : '预标已开始 · 进度条跳动表示仍在工作，可关窗继续标注');
   const st = document.getElementById('aiInferStatus');
   if (st) {
-    st.className = 'text-[11px] text-purple-300 min-h-[1.25rem] leading-relaxed';
-    st.textContent = statusText || '正在提交推理…';
+    st.className = 'text-[11px] text-purple-300 h-4 leading-4 truncate';
+    _setTextStable(st, statusText || '正在提交推理…');
   }
   const runBtn = document.getElementById('aiRunBtn');
   if (runBtn) runBtn.textContent = '加载 / 推理中…';
@@ -256,8 +278,8 @@ function _beginAIInfer(mode, statusText) {
   _setAIIndeterminate(true);
   const modalHint = document.getElementById('aiProgressHint');
   if (modalHint) {
-    modalHint.className = 'text-[10px] text-purple-300/90 leading-relaxed animate-pulse';
-    modalHint.textContent = '进度条滑动 = 仍在工作；首次加载可能下载权重，请稍候';
+    modalHint.className = 'text-[10px] text-purple-300/90 h-4 leading-4 truncate';
+    _setTextStable(modalHint, '进度条滑动 = 仍在工作');
   }
   studioBridge('studio://ai-run');
 }
@@ -317,10 +339,15 @@ function _syncAIStatusMessage(message, { pct, label, phase, indeterminate } = {}
   if (phase) _aiLastPhase = phase;
   const st = document.getElementById('aiInferStatus');
   if (st && message) {
-    st.className = 'text-[11px] text-purple-300 min-h-[1.25rem] leading-relaxed';
-    st.textContent = message;
+    st.className = 'text-[11px] text-purple-300 h-4 leading-4 truncate';
+    _setTextStable(st, message);
   }
-  const indet = indeterminate === true || pct == null || Number(pct) <= 0 && /load|download/i.test(phase || '');
+  // 显式 indeterminate 优先；下载有 pct 时必须走确定进度
+  let indet = indeterminate === true;
+  if (indeterminate === false) indet = false;
+  else if (indeterminate == null) {
+    indet = pct == null || (Number(pct) <= 0 && /加载|排队|提交|开始/i.test(phase || ''));
+  }
   if (pct != null || label) _setAIProgress(pct != null ? pct : 0, label, { indeterminate: indet });
   else if (indet) _setAIIndeterminate(true);
   _paintAIStatusDock({
@@ -342,22 +369,36 @@ function onAIInferProgress(info) {
   }
   _aiLastProgressAt = Date.now();
   const phase = info.phase || info.status || '';
-  const indet = info.indeterminate === true
-    || phase === 'load' || phase === 'loading'
-    || phase === 'download' || info.heartbeat;
+
+  // 真实下载进度：主显示百分比 + 已下/总量，不用滑动假进度
   if (phase === 'download' || info.status === 'download') {
-    _syncAIStatusMessage(info.message || '正在下载模型权重…', {
-      pct: info.pct,
-      label: '下载模型权重',
+    const pct = Number(info.pct);
+    const hasPct = Number.isFinite(pct) && pct >= 0;
+    _aiDownloadPct = hasPct ? pct : (_aiDownloadPct != null ? _aiDownloadPct : 0);
+    const dl = info.downloaded != null ? _fmtAIBytes(info.downloaded) : '';
+    const tot = info.download_total ? _fmtAIBytes(info.download_total) : '';
+    const sizePart = dl ? (tot ? `${dl} / ${tot}` : dl) : '';
+    const label = hasPct
+      ? `下载权重 ${Math.round(pct)}%${sizePart ? ` · ${sizePart}` : ''}`
+      : '下载模型权重…';
+    _syncAIStatusMessage(info.message || label, {
+      pct: hasPct ? pct : undefined,
+      label,
       phase: '下载',
-      indeterminate: info.pct == null || Number(info.pct) <= 0,
+      indeterminate: !hasPct || pct <= 0 && !info.download_total,
     });
     return;
   }
+
+  // 加载心跳：若正在下载，忽略，避免盖掉真实百分比
   if (phase === 'load' || phase === 'loading' || info.status === 'loading') {
+    if (_aiDownloadPct != null || info.heartbeat && _aiLastPhase === '下载') {
+      return;
+    }
+    _aiDownloadPct = null;
     const wait = info.elapsed_sec != null ? ` · ${info.elapsed_sec}s` : '';
     _syncAIStatusMessage(info.message || '正在加载模型…', {
-      pct: info.pct,
+      pct: undefined,
       label: `加载模型${wait}`,
       phase: '加载',
       indeterminate: true,
@@ -365,6 +406,7 @@ function onAIInferProgress(info) {
     return;
   }
   if (phase === 'load_done') {
+    _aiDownloadPct = null;
     _syncAIStatusMessage(info.message || '模型已就绪，开始推理…', {
       pct: 100,
       label: '模型已就绪',
@@ -411,11 +453,14 @@ function onAIInferResult(info) {
   const runBtn = document.getElementById('aiRunBtn');
   if (runBtn) runBtn.textContent = '对当前帧预标';
   const modalHint = document.getElementById('aiProgressHint');
-  if (modalHint) modalHint.className = 'text-[10px] text-slate-500 leading-relaxed';
+  if (modalHint) modalHint.className = 'text-[10px] text-slate-500 h-4 leading-4 truncate';
   const st = document.getElementById('aiInferStatus');
   if (!info || !info.ok) {
     const msg = (info && info.message) || 'AI 预标失败';
-    if (st) { st.textContent = msg; st.className = 'text-[11px] text-rose-400 min-h-[1.25rem] leading-relaxed'; }
+    if (st) {
+      st.className = 'text-[11px] text-rose-400 h-4 leading-4 truncate';
+      _setTextStable(st, msg);
+    }
     _setAIProgress(0, '失败');
     _paintAIStatusDock({
       title: 'AI 预标失败',
@@ -425,8 +470,7 @@ function onAIInferResult(info) {
       tone: 'error',
       indeterminate: false,
     });
-    const hint = document.getElementById('aiDockHint');
-    if (hint) hint.textContent = '可打开设置重试，或检查网络 / onnxruntime';
+    _setTextStable(document.getElementById('aiDockHint'), '可打开设置重试');
     showToast(msg);
     _aiDockHideTimer = setTimeout(() => _showAIStatusDock(false), 8000);
     return;
@@ -460,12 +504,12 @@ function onAIInferResult(info) {
     ? `AI 预标完成：${applied} 张，${boxCount} 框`
     : '未检测到目标');
   if (st) {
-    st.textContent = msg;
     st.className = level === 'ok'
-      ? 'text-[11px] text-emerald-400 min-h-[1.25rem] leading-relaxed'
+      ? 'text-[11px] text-emerald-400 h-4 leading-4 truncate'
       : level === 'empty'
-        ? 'text-[11px] text-amber-300 min-h-[1.25rem] leading-relaxed'
-        : 'text-[11px] text-rose-400 min-h-[1.25rem] leading-relaxed';
+        ? 'text-[11px] text-amber-300 h-4 leading-4 truncate'
+        : 'text-[11px] text-rose-400 h-4 leading-4 truncate';
+    _setTextStable(st, msg);
   }
   _setAIProgress(100, level === 'ok' ? '完成' : (level === 'empty' ? '未检出' : '失败'));
   _paintAIStatusDock({
@@ -476,12 +520,10 @@ function onAIInferResult(info) {
     tone: level === 'ok' ? 'ok' : (level === 'empty' ? 'empty' : 'error'),
     indeterminate: false,
   });
-  const hint = document.getElementById('aiDockHint');
-  if (hint) {
-    hint.textContent = level === 'ok'
-      ? '框已画在画布上，请人工确认后点「合格」'
-      : '可调低置信度或换模型后重试';
-  }
+  _setTextStable(
+    document.getElementById('aiDockHint'),
+    level === 'ok' ? '请人工确认后点「合格」' : '可调低置信度或换模型重试',
+  );
   showToast(msg);
   _aiDockHideTimer = setTimeout(() => _showAIStatusDock(false), level === 'ok' ? 5000 : 8000);
 }

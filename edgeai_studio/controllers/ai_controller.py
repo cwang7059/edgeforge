@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from PyQt6 import QtCore
+from PyQt6.QtCore import QUrl
+
 from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_safe
 from edgeai_studio.bridge import fetch_json, wire_worker
+from edgeai_studio.studio_prefs import get_model_hub, set_model_hub
 
 if TYPE_CHECKING:
     from edgeai_studio.window import StudioMainWindow
@@ -19,7 +23,28 @@ class AiController:
     def push_models(self):
         """Push AnyLabeling one-shot detection models into the HTML select."""
         payload = run_list_models_safe()
+        if isinstance(payload, dict):
+            payload = dict(payload)
+            payload["model_hub"] = get_model_hub()
         self.host._call_js("onAIModelsListed", payload)
+
+    def set_model_hub_from_url(self, url: QUrl | None):
+        hub = ""
+        if url is not None:
+            hub = QtCore.QUrlQuery(url).queryItemValue("hub") or ""
+        value = set_model_hub(hub)
+        self.host._call_js(
+            "onAIModelHubChanged",
+            {
+                "ok": True,
+                "model_hub": value,
+                "message": (
+                    "已切换到魔搭 ModelScope（国内更快）"
+                    if value == "modelscope"
+                    else "已切换到 GitHub Releases"
+                ),
+            },
+        )
 
     def start_infer(self):
         if self._ai_worker is not None and self._ai_worker.isRunning():
@@ -44,6 +69,12 @@ class AiController:
                 {"ok": False, "message": "没有可推理的数据"},
             )
             return
+        # 开跑前再落盘一次，确保本次下载源与界面一致
+        hub = str(payload.get("model_hub") or "").strip()
+        if hub:
+            set_model_hub(hub)
+        else:
+            set_model_hub(get_model_hub())
         config_file = str(payload.get("config_file") or "").strip()
         paths = [str(p) for p in (payload.get("paths") or []) if p]
         if not config_file:

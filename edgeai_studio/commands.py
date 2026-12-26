@@ -140,6 +140,12 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         js_ok="onAIModelsListed",
     ),
     CommandSpec(
+        "ai-set-model-hub",
+        "设置 AI 权重下载源",
+        "ai",
+        js_ok="onAIModelHubChanged",
+    ),
+    CommandSpec(
         "ai-run",
         "运行 AI 预标",
         "ai",

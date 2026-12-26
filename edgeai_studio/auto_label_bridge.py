@@ -55,7 +55,9 @@ def ensure_anylabeling_ready() -> None:
     from anylabeling import config as anylabeling_config
     from anylabeling.config import get_config, get_work_directory
     from anylabeling.resources import resources as _resources  # noqa: F401
+    from edgeai_studio.studio_prefs import apply_model_hub
 
+    apply_model_hub()
     config_path = os.path.join(get_work_directory(), ".xanylabelingrc")
     anylabeling_config.current_config_file = config_path
     get_config(config_path)
@@ -165,6 +167,7 @@ class AutoLabelWorker(StudioWorker):
         self._replace = bool(replace)
         self._load_hb_stop = threading.Event()
         self._load_hb_thread: threading.Thread | None = None
+        self._download_active = False
 
     def execute(self) -> dict:
         try:
@@ -172,6 +175,7 @@ class AutoLabelWorker(StudioWorker):
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(_friendly_infer_error(exc)) from exc
         finally:
+            self._download_active = False
             self._stop_load_heartbeat()
 
     def _start_load_heartbeat(self, display: str) -> None:
@@ -179,25 +183,19 @@ class AutoLabelWorker(StudioWorker):
         self._stop_load_heartbeat()
         self._load_hb_stop = threading.Event()
         t0 = time.time()
-        tips = (
-            "正在准备推理引擎…",
-            "首次使用可能下载权重，请保持网络畅通",
-            "正在解析 ONNX / 初始化会话…",
-            "模型较大时加载会稍慢，请稍候",
-            "仍在加载，界面可继续标注其它帧",
-        )
 
-        def _tick(i: int) -> None:
+        def _tick() -> None:
+            # 下载中有真实百分比，心跳不要覆盖，否则进度条会闪回「不定进度」
+            if getattr(self, "_download_active", False):
+                return
             elapsed = max(0, int(time.time() - t0))
-            tip = tips[i % len(tips)]
-            # soft crawl so the bar never looks frozen at 0%
-            pct = min(88, 8 + elapsed * 2)
+            # 文案固定，只更新 elapsed；避免提示轮换造成「一闪一闪」
             self.progress.emit(
                 {
                     "status": "loading",
                     "phase": "load",
-                    "message": f"加载模型：{display} · 已等待 {elapsed}s · {tip}",
-                    "pct": pct,
+                    "message": f"加载模型：{display}",
+                    "pct": 0,
                     "elapsed_sec": elapsed,
                     "indeterminate": True,
                     "heartbeat": True,
@@ -205,11 +203,9 @@ class AutoLabelWorker(StudioWorker):
             )
 
         def _loop() -> None:
-            i = 0
-            _tick(i)  # 立刻推一条，避免首秒「假死」
-            while not self._load_hb_stop.wait(0.9):
-                i += 1
-                _tick(i)
+            _tick()  # 立刻推一条，避免首秒「假死」
+            while not self._load_hb_stop.wait(1.0):
+                _tick()
 
         th = threading.Thread(
             target=_loop, name="ai-load-heartbeat", daemon=True
@@ -231,6 +227,7 @@ class AutoLabelWorker(StudioWorker):
         total = max(0, int(total or 0))
         pct = int(downloaded * 100 / total) if total > 0 else 0
         pct = max(0, min(100, pct))
+        self._download_active = True
         self.progress.emit(
             {
                 "status": "download",
@@ -238,6 +235,7 @@ class AutoLabelWorker(StudioWorker):
                 "downloaded": downloaded,
                 "download_total": total,
                 "pct": pct,
+                "indeterminate": False,
                 "message": (
                     f"下载模型权重 {pct}%（{_fmt_bytes(downloaded)}"
                     + (f" / {_fmt_bytes(total)}" if total else "")
@@ -302,6 +300,7 @@ class AutoLabelWorker(StudioWorker):
         try:
             loaded = mm._load_model(model_id)  # noqa: SLF001 — sync load in worker
         finally:
+            self._download_active = False
             self._stop_load_heartbeat()
         if not loaded or not mm.loaded_model_config:
             raise RuntimeError(
