@@ -1215,11 +1215,13 @@
     }
     function beginImportWaiting(detail) {
       showImportProgress({ total: 1 });
-      document.getElementById('importProgressTitle').textContent = '准备导入';
-      document.getElementById('importProgressCount').textContent = '—';
-      document.getElementById('importProgressPct').textContent = '…';
-      document.getElementById('importProgressBar').style.width = '8%';
-      document.getElementById('importProgressDetail').textContent = detail || '请在系统对话框中选择…';
+      StudioUI.setProgress(_importProgressRefs, {
+        title: '准备导入',
+        count: '—',
+        percent: 8,
+        pctText: '…',
+        detail: detail || '请在系统对话框中选择…'
+      });
     }
     function studioImportImages() {
       const mode = document.getElementById('importMode')?.value || 'replace';
@@ -1264,26 +1266,112 @@
       setTimeout(() => t.classList.add('hidden'), 2600);
     }
 
+    /** Shared busy / progress helpers — import · train · deploy · AI */
+    const StudioUI = {
+      el(idOrEl) {
+        if (!idOrEl) return null;
+        return typeof idOrEl === 'string' ? document.getElementById(idOrEl) : idOrEl;
+      },
+      setBusy(btn, busy, opts) {
+        const el = this.el(btn);
+        if (!el) return null;
+        const on = !!busy;
+        const o = opts || {};
+        const dim = on || !!o.dim;
+        if (!o.softOnly) el.disabled = on;
+        el.classList.toggle('opacity-60', dim);
+        if (o.cursor !== false) el.classList.toggle('cursor-not-allowed', dim);
+        if (o.label != null) el.textContent = o.label;
+        if (o.title != null) el.title = o.title;
+        return el;
+      },
+      setProgress(refs, state) {
+        const r = refs || {};
+        const s = state || {};
+        const wrap = this.el(r.wrap);
+        if (wrap && s.show != null) wrap.classList.toggle('hidden', !s.show);
+        if (s.percent != null && Number.isFinite(Number(s.percent))) {
+          const p = Math.max(0, Math.min(100, Math.round(Number(s.percent))));
+          const bar = this.el(r.bar);
+          const pct = this.el(r.pct);
+          const w = `${p}%`;
+          if (bar && bar.style.width !== w) bar.style.width = w;
+          if (pct && s.pctText == null && pct.textContent !== w) pct.textContent = w;
+        }
+        if (s.pctText != null) {
+          const pct = this.el(r.pct);
+          if (pct) pct.textContent = s.pctText;
+        }
+        if (s.detail != null) {
+          const detail = this.el(r.detail);
+          if (detail && detail.textContent !== s.detail) detail.textContent = s.detail;
+        }
+        if (s.title != null) {
+          const title = this.el(r.title);
+          if (title && title.textContent !== s.title) title.textContent = s.title;
+        }
+        if (s.count != null) {
+          const count = this.el(r.count);
+          if (count && count.textContent !== s.count) count.textContent = s.count;
+        }
+        if (s.label != null) {
+          const label = this.el(r.label);
+          if (label && label.textContent !== s.label) label.textContent = s.label;
+        }
+        return this;
+      }
+    };
+
+    const _importProgressRefs = {
+      wrap: 'importProgressModal',
+      bar: 'importProgressBar',
+      pct: 'importProgressPct',
+      detail: 'importProgressDetail',
+      title: 'importProgressTitle',
+      count: 'importProgressCount'
+    };
+    const _aiProgressRefs = {
+      wrap: 'aiProgressWrap',
+      bar: 'aiProgressBar',
+      pct: 'aiProgressPct',
+      label: 'aiProgressLabel'
+    };
+    const _trainFixProgressRefs = {
+      wrap: 'trainFixProgressWrap',
+      bar: 'trainFixProgressBar',
+      pct: 'trainFixProgressPct',
+      label: 'trainFixProgressLabel'
+    };
+    const _trainProgressRefs = {
+      bar: 'trainProgressBar'
+    };
+    const _deployProgressRefs = {
+      wrap: 'deployProgressCard',
+      bar: 'deployBar',
+      pct: 'deployPercent',
+      detail: 'deployStepText'
+    };
+
     let _importProgressShown = false;
 
     function showImportProgress(info) {
       const total = Number((info && info.total) || 0);
-      const modal = document.getElementById('importProgressModal');
       const dot = document.getElementById('importProgressDot');
-      document.getElementById('importProgressTitle').textContent = '正在导入 / 抽帧';
-      document.getElementById('importProgressCount').textContent = `0 / ${total}`;
-      document.getElementById('importProgressBar').style.width = '0%';
-      document.getElementById('importProgressPct').textContent = '0%';
-      document.getElementById('importProgressDetail').textContent = '准备中…';
-      if (dot.className.indexOf('bg-blue-500') < 0 || !_importProgressShown) {
+      StudioUI.setProgress(_importProgressRefs, {
+        show: true,
+        title: '正在导入 / 抽帧',
+        count: `0 / ${total}`,
+        percent: 0,
+        detail: '准备中…'
+      });
+      if (dot && (dot.className.indexOf('bg-blue-500') < 0 || !_importProgressShown)) {
         dot.className = 'w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0';
       }
-      modal.classList.remove('hidden');
       _importProgressShown = true;
     }
 
     function hideImportProgress() {
-      document.getElementById('importProgressModal').classList.add('hidden');
+      StudioUI.setProgress(_importProgressRefs, { show: false });
       _importProgressShown = false;
     }
 
@@ -1296,8 +1384,10 @@
         if (total <= 0) { hideImportProgress(); return; }
         // 已在显示时只更新总数，避免整面板重置造成闪烁
         if (_importProgressShown) {
-          document.getElementById('importProgressCount').textContent = `0 / ${total}`;
-          document.getElementById('importProgressTitle').textContent = '正在导入素材';
+          StudioUI.setProgress(_importProgressRefs, {
+            count: `0 / ${total}`,
+            title: '正在导入素材'
+          });
           return;
         }
         showImportProgress({ total, mode: info.mode });
@@ -1306,28 +1396,24 @@
       if (status === 'done' || status === 'error') {
         const dot = document.getElementById('importProgressDot');
         if (status === 'done') {
-          document.getElementById('importProgressTitle').textContent = '导入完成';
-          document.getElementById('importProgressBar').style.width = '100%';
-          document.getElementById('importProgressPct').textContent = '100%';
-          document.getElementById('importProgressCount').textContent = `${total} / ${total}`;
-          dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
+          StudioUI.setProgress(_importProgressRefs, {
+            title: '导入完成',
+            percent: 100,
+            count: `${total} / ${total}`
+          });
+          if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
         } else {
-          document.getElementById('importProgressTitle').textContent = '导入失败';
-          document.getElementById('importProgressDetail').textContent = info.message || '导入过程出错';
-          dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
+          StudioUI.setProgress(_importProgressRefs, {
+            title: '导入失败',
+            detail: info.message || '导入过程出错'
+          });
+          if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
         }
         return;
       }
       const modal = document.getElementById('importProgressModal');
-      if (modal.classList.contains('hidden') && total > 0) showImportProgress({ total });
+      if (modal && modal.classList.contains('hidden') && total > 0) showImportProgress({ total });
       const pct = total ? Math.min(100, Math.round((current / total) * 100)) : 0;
-      const countEl = document.getElementById('importProgressCount');
-      const barEl = document.getElementById('importProgressBar');
-      const pctEl = document.getElementById('importProgressPct');
-      const nextCount = `${current} / ${total}`;
-      if (countEl.textContent !== nextCount) countEl.textContent = nextCount;
-      if (barEl.style.width !== `${pct}%`) barEl.style.width = `${pct}%`;
-      if (pctEl.textContent !== `${pct}%`) pctEl.textContent = `${pct}%`;
       const name = info.name || '';
       const phase = info.phase || 'image';
       const labeled = Number(info.labeled) || 0;
@@ -1338,15 +1424,16 @@
       else if (phase === 'json') detail = `读取标注 · ${name}`;
       else detail = `加载图像 · ${name}`;
       if (!info.message && labeled > 0 && phase !== 'video' && phase !== 'scan') detail += ` · 已标注 ${labeled}`;
-      const detailEl = document.getElementById('importProgressDetail');
-      const titleEl = document.getElementById('importProgressTitle');
-      if (titleEl) {
-        if (phase === 'video') titleEl.textContent = '正在视频抽帧';
-        else if (phase === 'scan') titleEl.textContent = '正在扫描文件夹';
-        else if (phase === 'json') titleEl.textContent = '正在读取标注';
-        else titleEl.textContent = '正在导入素材';
-      }
-      if (detailEl.textContent !== detail) detailEl.textContent = detail || '处理中…';
+      let title = '正在导入素材';
+      if (phase === 'video') title = '正在视频抽帧';
+      else if (phase === 'scan') title = '正在扫描文件夹';
+      else if (phase === 'json') title = '正在读取标注';
+      StudioUI.setProgress(_importProgressRefs, {
+        count: `${current} / ${total}`,
+        percent: pct,
+        title,
+        detail: detail || '处理中…'
+      });
     }
 
     // 始终使用本页 HTML 界面；标注能力由壳在后台对接
@@ -2273,11 +2360,7 @@
 
     function _setAIBusy(busy) {
       _aiInferBusy = !!busy;
-      const btn = document.getElementById('aiRunBtn');
-      if (btn) {
-        btn.disabled = !!busy;
-        btn.classList.toggle('opacity-60', !!busy);
-      }
+      StudioUI.setBusy('aiRunBtn', busy, { cursor: false });
     }
 
     function runAIOnCurrentFrame() {
@@ -2314,20 +2397,15 @@
     }
 
     function _showAIProgress(show) {
-      const wrap = document.getElementById('aiProgressWrap');
-      if (!wrap) return;
-      wrap.classList.toggle('hidden', !show);
+      StudioUI.setProgress(_aiProgressRefs, { show: !!show });
     }
 
     function _setAIProgress(pct, label) {
-      _showAIProgress(true);
-      const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
-      const bar = document.getElementById('aiProgressBar');
-      const pctEl = document.getElementById('aiProgressPct');
-      const lab = document.getElementById('aiProgressLabel');
-      if (bar) bar.style.width = `${p}%`;
-      if (pctEl) pctEl.textContent = `${p}%`;
-      if (lab && label) lab.textContent = label;
+      StudioUI.setProgress(_aiProgressRefs, {
+        show: true,
+        percent: Math.max(0, Math.min(100, Math.round(Number(pct) || 0))),
+        label: label || undefined
+      });
     }
 
     function onAIInferProgress(info) {
@@ -2979,27 +3057,22 @@
       _fixTrainEnvLastProgressAt = Date.now();
       if (_fixTrainEnvBusy) _armFixTrainEnvWatchdog();
       else _clearFixTrainEnvWatchdog();
-      const wrap = document.getElementById('trainFixProgressWrap');
       const label = document.getElementById('trainFixProgressLabel');
-      const pctEl = document.getElementById('trainFixProgressPct');
-      const bar = document.getElementById('trainFixProgressBar');
-      const fixBtn = document.getElementById('fixTrainEnvBtn');
       const cancelBtn = document.getElementById('cancelFixTrainEnvBtn');
-      if (wrap) wrap.classList.remove('hidden');
+      const pct = Number(info && info.percent);
+      const progressState = {
+        show: true,
+        label: (info && info.message) || '安装中…'
+      };
+      if (Number.isFinite(pct) && pct >= 0) progressState.percent = Math.min(100, pct);
+      else progressState.pctText = '…';
+      StudioUI.setProgress(_trainFixProgressRefs, progressState);
       if (label) {
-        label.textContent = (info && info.message) || '安装中…';
         label.classList.toggle('text-amber-300', !!(info && info.stalled));
         label.classList.toggle('text-slate-400', !(info && info.stalled));
       }
-      const pct = Number(info && info.percent);
-      if (pctEl) pctEl.textContent = (Number.isFinite(pct) && pct >= 0) ? `${Math.min(100, pct)}%` : '…';
-      if (bar && Number.isFinite(pct) && pct >= 0) bar.style.width = `${Math.min(100, pct)}%`;
-      if (fixBtn) {
-        fixBtn.classList.remove('hidden');
-        fixBtn.disabled = true;
-        fixBtn.classList.add('opacity-60', 'cursor-not-allowed');
-        fixBtn.textContent = '正在安装…';
-      }
+      const fixBtn = StudioUI.setBusy('fixTrainEnvBtn', true, { label: '正在安装…' });
+      if (fixBtn) fixBtn.classList.remove('hidden');
       if (cancelBtn) cancelBtn.classList.remove('hidden');
       if (info && info.stalled) {
         _setTrainEnvSlow('下载/安装进度长时间无更新，可取消后重试，或按下方命令手动安装。');
@@ -3019,16 +3092,13 @@
     function onFixTrainEnvResult(info) {
       _fixTrainEnvBusy = false;
       _clearFixTrainEnvWatchdog();
-      const wrap = document.getElementById('trainFixProgressWrap');
-      const fixBtn = document.getElementById('fixTrainEnvBtn');
       const cancelBtn = document.getElementById('cancelFixTrainEnvBtn');
-      const bar = document.getElementById('trainFixProgressBar');
-      const pctEl = document.getElementById('trainFixProgressPct');
       const label = document.getElementById('trainFixProgressLabel');
       const ok = !!(info && info.ok);
       const cancelled = !!(info && info.cancelled);
-      if (bar) bar.style.width = cancelled ? bar.style.width : '100%';
-      if (pctEl && !cancelled) pctEl.textContent = '100%';
+      if (!cancelled) {
+        StudioUI.setProgress(_trainFixProgressRefs, { percent: 100 });
+      }
       if (label) {
         label.classList.remove('text-amber-300');
         label.classList.add('text-slate-400');
@@ -3036,12 +3106,8 @@
           ? ((info && info.message) || '安装完成')
           : (cancelled ? '已取消安装' : ((info && info.message) || '安装失败'));
       }
-      if (fixBtn) {
-        fixBtn.disabled = false;
-        fixBtn.classList.remove('opacity-60', 'cursor-not-allowed');
-        fixBtn.textContent = '一键修复环境';
-        fixBtn.classList.remove('hidden');
-      }
+      const fixBtn = StudioUI.setBusy('fixTrainEnvBtn', false, { label: '一键修复环境' });
+      if (fixBtn) fixBtn.classList.remove('hidden');
       if (cancelBtn) cancelBtn.classList.add('hidden');
       const msg = (info && info.message) || (ok ? '安装完成' : '安装失败');
       showToast(msg);
@@ -3238,9 +3304,7 @@
       const softBlock = !_trainBusy && (
         (trainGpuEnv && trainGpuEnv.status === 'unsupported') || !!_fixTrainEnvBusy
       );
-      btn.disabled = hardBlock;
-      btn.classList.toggle('opacity-60', hardBlock || softBlock);
-      btn.classList.toggle('cursor-not-allowed', hardBlock || softBlock);
+      StudioUI.setBusy(btn, hardBlock, { dim: softBlock });
       btn.title = hardBlock
         ? '训练进行中'
         : (_fixTrainEnvBusy
@@ -3593,7 +3657,7 @@
       const pct = starting ? 12 : Math.min(100, Math.round((epoch / total) * 100));
       document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0 ring-4 ring-amber-400/20';
       document.getElementById('trainStatusText').textContent = _trainPrepPhase;
-      if (!starting) document.getElementById('trainProgressBar').style.width = `${pct}%`;
+      if (!starting) StudioUI.setProgress(_trainProgressRefs, { percent: pct });
       document.getElementById('trainEpochText').textContent = starting
         ? `准备中 · 共 ${total} epoch`
         : `Epoch ${epoch} / ${total}`;
@@ -3622,7 +3686,7 @@
       const total = (info && info.total) || 1;
       document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 ring-4 ring-emerald-400/20';
       document.getElementById('trainStatusText').textContent = `训练已完成 · ${name}`;
-      document.getElementById('trainProgressBar').style.width = '100%';
+      StudioUI.setProgress(_trainProgressRefs, { percent: 100 });
       document.getElementById('trainEpochText').textContent = `Epoch ${total} / ${total}`;
       if (info) {
         if (info.map50 != null) document.getElementById('metricMap').textContent = _fmtPct(info.map50);
@@ -3952,33 +4016,25 @@
 
     function _setDeployBusy(busy) {
       _deployBusy = !!busy;
-      const btn = document.getElementById('deployBtn');
-      if (!btn) return;
-      btn.disabled = !!busy;
-      btn.classList.toggle('opacity-60', !!busy);
-      btn.classList.toggle('cursor-not-allowed', !!busy);
+      StudioUI.setBusy('deployBtn', busy);
     }
 
     function onDeployProgress(info) {
-      const card = document.getElementById('deployProgressCard');
-      if (card) card.classList.remove('hidden');
       _setDeployBusy(true);
       const pct = Number(info && info.percent);
-      if (Number.isFinite(pct) && pct >= 0) {
-        document.getElementById('deployBar').style.width = `${Math.min(100, pct)}%`;
-        document.getElementById('deployPercent').textContent = `${Math.min(100, pct)}%`;
-      }
-      if (info && info.message) {
-        document.getElementById('deployStepText').textContent = info.message;
-      }
+      const state = { show: true };
+      if (Number.isFinite(pct) && pct >= 0) state.percent = Math.min(100, pct);
+      if (info && info.message) state.detail = info.message;
+      StudioUI.setProgress(_deployProgressRefs, state);
     }
 
     function onDeployResult(info) {
       _setDeployBusy(false);
-      const card = document.getElementById('deployProgressCard');
-      document.getElementById('deployBar').style.width = '100%';
-      document.getElementById('deployPercent').textContent = '100%';
-      document.getElementById('deployStepText').textContent = (info && info.message) || '下发结束';
+      StudioUI.setProgress(_deployProgressRefs, {
+        show: true,
+        percent: 100,
+        detail: (info && info.message) || '下发结束'
+      });
       if (info && Array.isArray(info.devices)) onDevicesLoaded(info);
       else renderDevices();
       const results = (info && info.results) || [];
@@ -3993,7 +4049,9 @@
         appendEdgeLog(`<span class="text-blue-400">[系统]</span> ${info.message}`);
       }
       showToast((info && info.message) || (info && info.ok ? '下发完成' : '下发失败'));
-      setTimeout(() => { if (card && !_deployBusy) card.classList.add('hidden'); }, 4000);
+      setTimeout(() => {
+        if (!_deployBusy) StudioUI.setProgress(_deployProgressRefs, { show: false });
+      }, 4000);
     }
 
     function deployToEdge() {

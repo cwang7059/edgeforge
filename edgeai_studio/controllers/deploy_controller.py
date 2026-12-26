@@ -1,0 +1,170 @@
+"""Deploy / devices flows for StudioMainWindow."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from edgeai_studio.bridge import fetch_json, wire_worker
+from edgeai_studio.deploy_ssh import (
+    load_devices,
+    probe_device,
+    save_devices,
+)
+from edgeai_studio.workers import DeploySshWorker
+
+if TYPE_CHECKING:
+    from edgeai_studio.window import StudioMainWindow
+
+
+class DeployController:
+    def __init__(self, host: "StudioMainWindow"):
+        self.host = host
+        self._deploy_worker: DeploySshWorker | None = None
+
+    def push_devices(self):
+        devices = [d.to_public_dict() for d in load_devices()]
+        self.host._call_js("onDevicesLoaded", {"devices": devices})
+
+    def save_devices_from_ui(self):
+        fetch_json(
+            self.host.view.page(),
+            "getDevicesPayload",
+            self._on_devices_save_json,
+            on_error=lambda msg: self.host._call_js(
+                "onDevicesSaved", {"ok": False, "message": msg}
+            ),
+        )
+
+    def _on_devices_save_json(self, payload):
+        if not payload or not isinstance(payload, dict):
+            self.host._call_js(
+                "onDevicesSaved",
+                {"ok": False, "message": "没有可保存的设备数据"},
+            )
+            return
+        devices = payload.get("devices") or []
+        try:
+            path = save_devices(devices)
+        except Exception as exc:  # noqa: BLE001
+            self.host._call_js(
+                "onDevicesSaved",
+                {"ok": False, "message": f"保存失败：{exc}"},
+            )
+            return
+        self.host._call_js(
+            "onDevicesSaved",
+            {
+                "ok": True,
+                "message": f"已保存 {len(devices)} 台设备",
+                "path": str(path),
+                "devices": [d.to_public_dict() for d in load_devices()],
+            },
+        )
+
+    def probe_device_from_ui(self):
+        fetch_json(
+            self.host.view.page(),
+            "getProbeDevicePayload",
+            self._on_probe_device_json,
+            on_error=lambda msg: self.host._call_js(
+                "onDeviceProbeResult", {"ok": False, "message": msg}
+            ),
+        )
+
+    def _on_probe_device_json(self, device):
+        if not device or not isinstance(device, dict):
+            self.host._call_js(
+                "onDeviceProbeResult",
+                {"ok": False, "message": "没有待探测设备"},
+            )
+            return
+        try:
+            result = probe_device(device)
+        except Exception as exc:  # noqa: BLE001
+            self.host._call_js(
+                "onDeviceProbeResult",
+                {
+                    "ok": False,
+                    "online": False,
+                    "id": device.get("id"),
+                    "message": str(exc),
+                },
+            )
+            return
+        self.host._call_js("onDeviceProbeResult", result)
+
+    def start_deploy(self):
+        if self._deploy_worker is not None and self._deploy_worker.isRunning():
+            self.host._call_js(
+                "onDeployProgress",
+                {"message": "正在下发，请稍候…", "percent": -1, "busy": True},
+            )
+            return
+        fetch_json(
+            self.host.view.page(),
+            "getDeployPayload",
+            self._on_deploy_payload_json,
+            on_error=lambda msg: self.host._call_js(
+                "onDeployResult", {"ok": False, "message": msg}
+            ),
+        )
+
+    def _on_deploy_payload_json(self, payload):
+        if not payload or not isinstance(payload, dict):
+            self.host._call_js(
+                "onDeployResult",
+                {"ok": False, "message": "没有可下发的数据"},
+            )
+            return
+        devices = payload.get("devices") or []
+        files = payload.get("files") or []
+        # 同步保存设备列表
+        try:
+            save_devices(devices)
+        except Exception:  # noqa: BLE001
+            pass
+        worker = DeploySshWorker(devices, files, parent=self.host)
+        self._deploy_worker = wire_worker(
+            worker,
+            on_progress=self._on_deploy_progress,
+            on_ok=self._on_deploy_ok,
+            on_failed=self._on_deploy_failed,
+            on_finished=self._on_deploy_thread_finished,
+        )
+
+    def _on_deploy_progress(self, info: dict):
+        self.host._call_js("onDeployProgress", info or {})
+
+    def _on_deploy_ok(self, result: dict):
+        # 用成功结果回写设备 model
+        devices = load_devices()
+        by_id = {d.id: d for d in devices}
+        for row in (result or {}).get("results") or []:
+            did = str(row.get("id") or "")
+            if did in by_id and row.get("ok"):
+                by_id[did].model = str(row.get("model") or by_id[did].model)
+                by_id[did].online = True
+                by_id[did].last_error = ""
+            elif did in by_id:
+                by_id[did].online = False
+                by_id[did].last_error = str(row.get("message") or "")
+        try:
+            save_devices(list(by_id.values()))
+        except Exception:  # noqa: BLE001
+            pass
+        self.host._call_js(
+            "onDeployResult",
+            {
+                **(result or {}),
+                "devices": [d.to_public_dict() for d in load_devices()],
+            },
+        )
+
+    def _on_deploy_failed(self, message: str):
+        self.host._call_js(
+            "onDeployResult",
+            {"ok": False, "message": f"下发失败：{message}", "results": []},
+        )
+
+    def _on_deploy_thread_finished(self):
+        self._deploy_worker = None
