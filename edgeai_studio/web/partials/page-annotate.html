@@ -37,10 +37,10 @@
         </div>
       </div>
 
-      <div class="theme-panel flex items-center gap-1 bg-[#0B0F17] p-0.5 rounded-lg border border-slate-800">
-        <span id="status-pending-hint" class="px-2 py-1 text-[11px] text-slate-500" title="当前帧尚未质检">未验收</span>
-        <button id="status-pass" onclick="setStatus('pass')" class="px-2 py-1 rounded-md text-slate-400 hover:text-emerald-400" title="标记质检合格，并跳下一张（快捷键 1）">✓ 合格 <kbd class="ml-0.5 text-[10px] opacity-60 font-mono">1</kbd></button>
-        <button id="status-reject" onclick="setStatus('reject')" class="px-2 py-1 rounded-md text-slate-400 hover:text-rose-400" title="标记质检不合格，并跳下一张（快捷键 2）">✕ 不合格 <kbd class="ml-0.5 text-[10px] opacity-60 font-mono">2</kbd></button>
+      <div id="qcStatusGroup" class="theme-panel relative z-30 flex items-center gap-0.5 bg-[#0B0F17] p-0.5 rounded-lg border border-slate-800 shrink-0">
+        <button type="button" id="status-pending" class="px-2 py-1 rounded-md cursor-pointer text-slate-400 hover:text-white" title="标记为未验收（快捷键 I）">未验收 <kbd class="ml-0.5 text-[10px] opacity-60 font-mono pointer-events-none">I</kbd></button>
+        <button type="button" id="status-pass" class="px-2 py-1 rounded-md cursor-pointer text-slate-400 hover:text-emerald-400" title="标记质检合格，并跳下一张（快捷键 1）">✓ 合格 <kbd class="ml-0.5 text-[10px] opacity-60 font-mono pointer-events-none">1</kbd></button>
+        <button type="button" id="status-reject" class="px-2 py-1 rounded-md cursor-pointer text-slate-400 hover:text-rose-400" title="标记质检不合格，并跳下一张（快捷键 2）">✕ 不合格 <kbd class="ml-0.5 text-[10px] opacity-60 font-mono pointer-events-none">2</kbd></button>
       </div>
     </div>
 

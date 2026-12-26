@@ -355,9 +355,10 @@ function switchPage(pageId, fromShell, opts) {
       ? 'hidden sm:flex items-center gap-3'
       : 'hidden';
   }
-  // 分栏拖拽必须在 skipRender 时也初始化（导入进标注页会 skipRender）
-  if (pageId === 'annotate' && typeof initAnnotateSplit === 'function') {
-    initAnnotateSplit();
+  // 分栏拖拽 / 质检按钮必须在 skipRender 时也初始化（导入进标注页会 skipRender）
+  if (pageId === 'annotate') {
+    if (typeof initAnnotateSplit === 'function') initAnnotateSplit();
+    if (typeof initQcStatusButtons === 'function') initQcStatusButtons();
   }
   if (skipRender) return;
   if (pageId === 'dataset') renderDatasetGrid();

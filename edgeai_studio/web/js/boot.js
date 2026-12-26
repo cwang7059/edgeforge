@@ -8,7 +8,9 @@ window.addEventListener('keydown', (e) => {
   else if (k==='c') copyPrevFrameBoxes();
   else if (k==='m') openAIModal();
   else if (k===' ') { e.preventDefault(); togglePlaySequence(); }
-  else if (k==='a') prevImage(); else if (k==='d') nextImage(); else if (k==='1') setStatus('pass'); else if (k==='2') setStatus('reject');
+  else if (k==='a') prevImage(); else if (k==='d') nextImage();
+  else if (k==='1') setStatus('pass'); else if (k==='2') setStatus('reject');
+  else if (k==='i') setStatus('pending');
   else if (e.key==='Enter' && (currentTool==='polygon'||currentTool==='polyline')) { e.preventDefault(); finishPolyDraft(); }
   else if (e.key==='Escape') cancelPolyDraft();
   else if (e.key==='Delete'||e.key==='Backspace') deleteSelectedBox();
@@ -35,3 +37,4 @@ setTool('draw');
 selectFrame(0);
 renderDatasetGrid();
 if (typeof initAnnotateSplit === 'function') initAnnotateSplit();
+if (typeof initQcStatusButtons === 'function') initQcStatusButtons();

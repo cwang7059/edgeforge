@@ -832,22 +832,63 @@ function renderAll() {
 function prevImage() { if (currentIndex > 0) selectFrame(currentIndex - 1); }
 function nextImage() { if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1); }
 function setStatus(s) {
-  if (!frames.length) return;
-  // 质检只有合格/不合格两个动作；未验收是默认态，不提供主动撤回
-  if (s !== 'pass' && s !== 'reject') return;
-  frames[currentIndex].status = s;
+  if (!frames.length) {
+    showToast('请先导入样本');
+    return;
+  }
+  const next = (s === 'pass' || s === 'reject') ? s : 'pending';
+  const prev = frames[currentIndex].status || 'pending';
+  frames[currentIndex].status = next;
+  // 若当前筛选会把本帧滤掉，切回「全部」以免点完消失像没反应
+  if (currentFilter !== 'all' && currentFilter !== next) {
+    currentFilter = 'all';
+    ['all', 'pending', 'pass', 'reject'].forEach((k) => {
+      const el = document.getElementById(`flt-${k}`);
+      if (el) el.className = k === 'all' ? 'py-1 rounded bg-slate-700 text-white' : 'py-1 rounded text-slate-400';
+    });
+  }
   renderThumbs();
-  showToast(s === 'pass' ? '已标记：合格' : '已标记：不合格');
-  if (currentIndex < frames.length - 1) nextImage();
+  const tip = next === 'pass' ? '已标记：合格' : next === 'reject' ? '已标记：不合格' : '已标记：未验收';
+  showToast(prev === next && next === 'pending' ? '当前已是未验收' : tip);
+  // 合格/不合格后跳下一张；撤回未验收留在当前帧
+  if ((next === 'pass' || next === 'reject') && currentIndex < frames.length - 1) nextImage();
 }
 function syncStatusButtons() {
   const s = frames[currentIndex]?.status || 'pending';
-  const hint = document.getElementById('status-pending-hint');
+  const pending = document.getElementById('status-pending');
   const pass = document.getElementById('status-pass');
   const reject = document.getElementById('status-reject');
-  if (hint) hint.classList.toggle('hidden', s !== 'pending');
-  if (pass) pass.className = `px-2 py-1 rounded-md ${s === 'pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-emerald-400'}`;
-  if (reject) reject.className = `px-2 py-1 rounded-md ${s === 'reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-rose-400'}`;
+  if (pending) {
+    pending.disabled = false;
+    pending.className = `px-2 py-1 rounded-md cursor-pointer ${s === 'pending' ? 'bg-slate-600 text-white font-medium' : 'text-slate-400 hover:text-white hover:bg-slate-700/50'}`;
+  }
+  if (pass) {
+    pass.disabled = false;
+    pass.className = `px-2 py-1 rounded-md cursor-pointer ${s === 'pass' ? 'bg-emerald-600 text-white font-medium' : 'text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10'}`;
+  }
+  if (reject) {
+    reject.disabled = false;
+    reject.className = `px-2 py-1 rounded-md cursor-pointer ${s === 'reject' ? 'bg-rose-600 text-white font-medium' : 'text-slate-400 hover:text-rose-400 hover:bg-rose-500/10'}`;
+  }
+}
+
+function initQcStatusButtons() {
+  const map = [
+    ['status-pending', 'pending'],
+    ['status-pass', 'pass'],
+    ['status-reject', 'reject'],
+  ];
+  map.forEach(([id, status]) => {
+    const el = document.getElementById(id);
+    if (!el || el.dataset.qcBound === '1') return;
+    el.dataset.qcBound = '1';
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setStatus(status);
+    });
+  });
+  syncStatusButtons();
 }
 function setFilter(flt) {
   currentFilter = flt;
