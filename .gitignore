@@ -193,3 +193,5 @@ runs/
 *.part
 !packaging/**/*.pt
 
+# local annotation samples (do not commit)
+docs/测试数据/

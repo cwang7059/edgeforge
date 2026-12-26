@@ -62,6 +62,9 @@ edgeai-studio = "edgeai_studio.app:main"
 include = ["edgeai_studio*", "anylabeling*"]
 
 [tool.setuptools.package-data]
+edgeai_studio = [
+    "web/**/*",
+]
 anylabeling = [
     "configs/**/*",
     "resources/**/*",

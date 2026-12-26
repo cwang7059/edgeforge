@@ -1,4 +1,4 @@
-"""Frameless host: HTML UI unchanged; labeling backend for import/save capability."""
+"""Frameless host: product HTML in edgeai_studio/web; labeling backend for import/save."""
 
 from __future__ import annotations
 
@@ -18,9 +18,11 @@ from edgeai_studio.gpu_env import probe_gpu_env
 from edgeai_studio.label_io import load_sidecar_for_image, save_frames_sidecars
 from edgeai_studio.train_dataset import inspect_train_dataset
 from edgeai_studio.train_runner import TrainWorker, parse_train_request
+from edgeai_studio.yolo_export import default_export_root, export_frames_yolo
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_DEFAULT_PROTOTYPE = _REPO_ROOT / "docs" / "studio_code.html"
+_PKG_DIR = Path(__file__).resolve().parent
+_DEFAULT_PROTOTYPE = _PKG_DIR / "web" / "studio_code.html"
 _TRAIN_RUNS_DIR = _REPO_ROOT / "userdata" / "train_runs"
 
 
@@ -41,6 +43,26 @@ class SaveLabelsWorker(QThread):
             self.failed.emit(str(exc))
             return
         self.finished_ok.emit(result)
+
+
+class ExportYoloWorker(QThread):
+    """Write YOLO train package off the UI thread."""
+
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, frames: list[dict], out_dir: Path, parent=None):
+        super().__init__(parent)
+        self._frames = frames
+        self._out_dir = out_dir
+
+    def run(self) -> None:
+        try:
+            result = export_frames_yolo(self._frames, self._out_dir)
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+            return
+        self.finished_ok.emit(result.to_js_dict())
 
 
 class StudioWebPage(QWebEnginePage):
@@ -83,6 +105,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
         self._train_worker: TrainWorker | None = None
         self._save_worker: SaveLabelsWorker | None = None
+        self._export_yolo_worker: ExportYoloWorker | None = None
         self._ai_worker: AutoLabelWorker | None = None
         self._last_artifact_dir: str | None = None
         self._labeling_wrapper = None
@@ -247,6 +270,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self.start_train()
         elif cmd == "save-labels":
             self.save_labels()
+        elif cmd == "export-yolo":
+            self.export_yolo()
         elif cmd == "ai-models":
             self.push_ai_models()
         elif cmd == "ai-run":
@@ -619,6 +644,81 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def _on_save_thread_finished(self):
         self._save_worker = None
+
+    def export_yolo(self):
+        """Export selected frames as YOLO package and bind train dataset."""
+        if (
+            self._export_yolo_worker is not None
+            and self._export_yolo_worker.isRunning()
+        ):
+            self._call_js(
+                "onExportYoloResult",
+                {"ok": False, "message": "正在导出，请稍候…"},
+            )
+            return
+        self.view.page().runJavaScript(
+            "typeof getSavePayload==='function' ? JSON.stringify(getSavePayload()) : 'null'",
+            self._on_export_yolo_payload_json,
+        )
+
+    def _on_export_yolo_payload_json(self, raw: str | None):
+        if not raw or raw == "null":
+            self._call_js(
+                "onExportYoloResult",
+                {"ok": False, "message": "没有可导出的标注数据"},
+            )
+            return
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            self._call_js(
+                "onExportYoloResult",
+                {"ok": False, "message": "导出数据解析失败"},
+            )
+            return
+        frames = (payload or {}).get("frames") or []
+        if not frames:
+            self._call_js(
+                "onExportYoloResult",
+                {"ok": False, "message": "当前范围内没有可导出的样本"},
+            )
+            return
+        out_dir = default_export_root(_REPO_ROOT)
+        worker = ExportYoloWorker(frames, out_dir, parent=self)
+        worker.finished_ok.connect(self._on_export_yolo_ok)
+        worker.failed.connect(self._on_export_yolo_failed)
+        worker.finished.connect(self._on_export_yolo_thread_finished)
+        self._export_yolo_worker = worker
+        worker.start()
+
+    def _on_export_yolo_ok(self, result: dict):
+        dataset = (result or {}).get("dataset") or {}
+        if dataset.get("data_yaml"):
+            payload = json.dumps(dataset, ensure_ascii=False)
+            self.view.page().runJavaScript(
+                "if (typeof onTrainDatasetPicked==='function') "
+                f"onTrainDatasetPicked({payload});"
+            )
+        self._call_js(
+            "onExportYoloResult",
+            {
+                "ok": True,
+                "message": (result or {}).get("message") or "YOLO 导出完成",
+                "data_yaml": (result or {}).get("data_yaml") or "",
+                "root": (result or {}).get("root") or "",
+                "image_count": (result or {}).get("image_count") or 0,
+                "label_count": (result or {}).get("label_count") or 0,
+            },
+        )
+
+    def _on_export_yolo_failed(self, message: str):
+        self._call_js(
+            "onExportYoloResult",
+            {"ok": False, "message": f"导出失败：{message}"},
+        )
+
+    def _on_export_yolo_thread_finished(self):
+        self._export_yolo_worker = None
 
     def push_ai_models(self):
         """Push AnyLabeling one-shot detection models into the HTML select."""
