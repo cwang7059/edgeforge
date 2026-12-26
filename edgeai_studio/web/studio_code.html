@@ -145,6 +145,16 @@
     #page-train .train-env-chip.bad {
       border-color: rgba(244,63,94,0.35); background: rgba(244,63,94,0.1); color: #fda4af;
     }
+    #page-train #trainProgressBar.train-progress-indeterminate {
+      width: 38% !important;
+      background-size: 200% 100%;
+      animation: trainProgressSlide 1.2s ease-in-out infinite;
+    }
+    @keyframes trainProgressSlide {
+      0% { transform: translateX(-40%); opacity: 0.75; }
+      50% { transform: translateX(120%); opacity: 1; }
+      100% { transform: translateX(280%); opacity: 0.75; }
+    }
     #page-train .train-metric {
       position: relative; overflow: hidden;
       background: linear-gradient(160deg, rgba(15,23,42,0.9), rgba(17,24,39,0.65));
@@ -830,8 +840,8 @@
                       <path stroke-linecap="round" stroke-linejoin="round" d="M4 19V5m0 14h16M8 15l3-4 3 2 4-6"/>
                     </svg>
                   </div>
-                  <div class="text-[13px] text-slate-300 font-medium">启动训练后将实时绘制曲线</div>
-                  <div class="text-[11px] text-slate-500 mt-1 max-w-xs leading-relaxed">左侧确认数据集与超参，点击「启动训练」开始监控</div>
+                  <div id="trainChartEmptyTitle" class="text-[13px] text-slate-300 font-medium">启动训练后将实时绘制曲线</div>
+                  <div id="trainChartEmptyHint" class="text-[11px] text-slate-500 mt-1 max-w-xs leading-relaxed">左侧确认数据集与超参，点击「启动训练」开始监控</div>
                 </div>
                 <svg class="w-full h-full min-h-[8rem] relative z-0" viewBox="0 0 500 120" preserveAspectRatio="none" aria-hidden="true">
                   <line x1="0" y1="30" x2="500" y2="30" stroke="#1e293b" stroke-dasharray="4"/>
@@ -3299,6 +3309,13 @@
 
     let _trainStartForceArmed = false;
     let _trainStartWatchdog = null;
+    let _trainPrepTimer = null;
+    let _trainPrepStartedAt = 0;
+    let _trainPrepPhase = '';
+    let _trainPrepName = '';
+    let _trainPrepTotal = 0;
+    let _trainPrepDevice = '';
+    let _trainHasEpoch = false;
 
     function _clearTrainStartWatchdog() {
       if (_trainStartWatchdog) {
@@ -3307,12 +3324,90 @@
       }
     }
 
+    function _stopTrainPrepHeartbeat() {
+      if (_trainPrepTimer) {
+        clearInterval(_trainPrepTimer);
+        _trainPrepTimer = null;
+      }
+    }
+
+    function _setTrainIndeterminate(on) {
+      const bar = document.getElementById('trainProgressBar');
+      if (!bar) return;
+      bar.classList.toggle('train-progress-indeterminate', !!on);
+      if (on && (!bar.style.width || bar.style.width === '0%')) bar.style.width = '38%';
+    }
+
+    function _updateTrainChartEmpty(title, hint) {
+      const t = document.getElementById('trainChartEmptyTitle');
+      const h = document.getElementById('trainChartEmptyHint');
+      if (t && title) t.textContent = title;
+      if (h && hint) h.textContent = hint;
+    }
+
+    function _trainPrepHintByElapsed(sec) {
+      if (sec < 8) return '正在校验参数并启动训练进程…';
+      if (sec < 20) return '可能正在加载 ultralytics / PyTorch，首次会稍慢…';
+      if (sec < 45) return '可能正在准备权重、缓存数据集或预热 CUDA…';
+      if (sec < 90) return '仍在初始化训练循环；大图集或首次 CUDA 编译会更久…';
+      return '启动超过 90 秒仍无 epoch：可再点「启动训练」强制重试，或查看控制台日志。';
+    }
+
+    function _paintTrainPrepUi() {
+      if (!_trainBusy || _trainHasEpoch) return;
+      const sec = Math.max(0, Math.round((Date.now() - _trainPrepStartedAt) / 1000));
+      const name = _trainPrepName || 'train';
+      const phase = _trainPrepPhase || '正在启动训练…';
+      const text = document.getElementById('trainStatusText');
+      const epochEl = document.getElementById('trainEpochText');
+      const hw = document.getElementById('trainHwInfo');
+      if (text) text.textContent = phase;
+      if (epochEl) {
+        epochEl.textContent = _trainPrepTotal
+          ? `准备中 · 共 ${_trainPrepTotal} epoch`
+          : '准备中…';
+      }
+      if (hw) {
+        const dev = _trainPrepDevice || '设备检测中';
+        hw.textContent = `${dev} · 耗时 ${_fmtElapsed(sec)}`;
+      }
+      _updateTrainChartEmpty('训练准备中，曲线稍后出现', phase);
+      const hint = _trainPrepHintByElapsed(sec);
+      // 后端已有更具体文案时，心跳只补耗时提示，不覆盖下载/加载细节
+      const slow = document.getElementById('trainSlowReason');
+      const keepBackend = slow && !slow.classList.contains('hidden') && /下载|权重|缓存|镜像|加载|初始化|预热|扫描|校验/.test(slow.textContent || '');
+      if (!keepBackend) _showSlowReason(`${hint}（任务 ${name}）`);
+      else if (sec >= 8 && !(slow.textContent || '').includes('已等待')) {
+        _showSlowReason(`${slow.textContent} · 已等待 ${_fmtElapsed(sec)}`);
+      }
+    }
+
+    function _startTrainPrepHeartbeat(name) {
+      _stopTrainPrepHeartbeat();
+      _trainPrepStartedAt = Date.now();
+      _trainPrepName = name || '';
+      _trainHasEpoch = false;
+      _trainPrepTimer = setInterval(_paintTrainPrepUi, 1000);
+      _paintTrainPrepUi();
+    }
+
     function _markTrainStartingUi(name) {
       const dot = document.getElementById('trainStatusDot');
       const text = document.getElementById('trainStatusText');
+      const epochs = Number(document.getElementById('trainEpochs')?.value) || 0;
+      _trainPrepPhase = name ? `正在启动 · ${name}` : '正在启动训练…';
+      _trainPrepTotal = epochs;
+      _trainPrepDevice = (trainGpuEnv && (trainGpuEnv.train_device || trainGpuEnv.gpu_name)) || '';
       if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0 ring-4 ring-amber-400/20';
-      if (text) text.textContent = name ? `正在启动 · ${name}` : '正在启动训练…';
-      _showSlowReason('已发送启动请求。若长时间停在此处，请再点一次「启动训练」强制重试。');
+      if (text) text.textContent = _trainPrepPhase;
+      document.getElementById('trainEpochText').textContent = epochs ? `准备中 · 共 ${epochs} epoch` : '准备中…';
+      document.getElementById('trainHwInfo').textContent = `${_trainPrepDevice || '设备检测中'} · 耗时 00m 00s`;
+      _setTrainIndeterminate(true);
+      _setTrainChartEmpty(true);
+      _updateTrainChartEmpty('训练准备中，曲线稍后出现', '正在校验参数并启动后台进程…');
+      document.getElementById('trainArtifactCard').classList.add('opacity-50');
+      _showSlowReason('已发送启动请求，正在准备训练环境…');
+      _startTrainPrepHeartbeat(name);
     }
 
     function startTraining() {
@@ -3329,6 +3424,8 @@
         _pendingStartTrainAfterExport = false;
         _trainStartForceArmed = false;
         _clearTrainStartWatchdog();
+        _stopTrainPrepHeartbeat();
+        _setTrainIndeterminate(false);
         showToast('正在强制重新启动训练…');
       }
       if (_fixTrainEnvBusy) {
@@ -3374,8 +3471,8 @@
         _setTrainBusy(true);
         _clearTrainStartWatchdog();
         _trainStartWatchdog = setTimeout(() => {
-          if (!_trainBusy) return;
-          _showSlowReason('启动超过 90 秒仍无 epoch 进度：可能在下载权重或编译 CUDA。可再点「启动训练」强制重试，或查看控制台日志。');
+          if (!_trainBusy || _trainHasEpoch) return;
+          _showSlowReason(_trainPrepHintByElapsed(90));
           showToast('训练启动较慢，仍在准备中…');
         }, 90000);
         studioBridge('studio://start-train');
@@ -3387,37 +3484,59 @@
     function onTrainProgress(info) {
       if (!info) return;
       _trainStartForceArmed = false;
-      if (info.status && info.status !== 'starting') _clearTrainStartWatchdog();
       _setTrainBusy(true);
+      if (!_trainPrepStartedAt) _trainPrepStartedAt = Date.now();
+      if (!_trainPrepTimer && info.status === 'starting') {
+        _startTrainPrepHeartbeat(info.display_name || info.run_name || '');
+      }
       const name = info.display_name || info.run_name || 'train';
       const total = Math.max(1, Number(info.total) || 1);
       const epoch = Math.max(0, Number(info.epoch) || 0);
-      const pct = Math.min(100, Math.round((epoch / total) * 100));
-      if (info.status === 'starting') resetTrainCurve();
+      const starting = info.status === 'starting' || (!epoch && info.status !== 'running');
+      if (info.display_name || info.run_name) _trainPrepName = name;
+      if (total) _trainPrepTotal = total;
+      if (info.device) _trainPrepDevice = info.device;
+      if (info.slow_reason) _trainPrepPhase = info.slow_reason;
+      else if (starting) _trainPrepPhase = `准备训练 · ${name}`;
+      else _trainPrepPhase = `训练进行中 · ${name}`;
+
+      if (starting) {
+        resetTrainCurve();
+        _setTrainChartEmpty(true);
+        _setTrainIndeterminate(true);
+        _updateTrainChartEmpty('训练准备中，曲线稍后出现', _trainPrepPhase);
+      } else {
+        _trainHasEpoch = true;
+        _clearTrainStartWatchdog();
+        _stopTrainPrepHeartbeat();
+        _setTrainIndeterminate(false);
+      }
+
+      const pct = starting ? 12 : Math.min(100, Math.round((epoch / total) * 100));
       document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0 ring-4 ring-amber-400/20';
-      document.getElementById('trainStatusText').textContent =
-        info.status === 'starting' ? `准备训练 · ${name}` : `训练进行中 · ${name}`;
-      document.getElementById('trainProgressBar').style.width = `${pct}%`;
-      document.getElementById('trainEpochText').textContent = `Epoch ${epoch} / ${total}`;
-      if (info.status === 'starting') _setTrainChartEmpty(true);
+      document.getElementById('trainStatusText').textContent = _trainPrepPhase;
+      if (!starting) document.getElementById('trainProgressBar').style.width = `${pct}%`;
+      document.getElementById('trainEpochText').textContent = starting
+        ? `准备中 · 共 ${total} epoch`
+        : `Epoch ${epoch} / ${total}`;
       if (info.map50 != null) document.getElementById('metricMap').textContent = _fmtPct(info.map50);
       if (info.box_loss != null) document.getElementById('metricLoss').textContent = _fmtLoss(info.box_loss);
       if (info.recall != null) document.getElementById('metricRecall').textContent = _fmtPct(info.recall);
-      const dev = info.device || '…';
-      document.getElementById('trainHwInfo').textContent = `${dev} · 耗时 ${_fmtElapsed(info.elapsed_sec)}`;
-      if (info.slow_reason) {
-        _showSlowReason(info.slow_reason);
-        // 下载权重阶段也写到状态文案，避免「像没反应」
-        if (info.status === 'starting' && /下载|权重|缓存|镜像/.test(info.slow_reason)) {
-          document.getElementById('trainStatusText').textContent = info.slow_reason;
-        }
-      }
-      _upsertTrainCurve(info);
+      const elapsed = (info.elapsed_sec != null && info.elapsed_sec !== '')
+        ? Number(info.elapsed_sec)
+        : Math.max(0, (Date.now() - _trainPrepStartedAt) / 1000);
+      const dev = info.device || _trainPrepDevice || '…';
+      document.getElementById('trainHwInfo').textContent = `${dev} · 耗时 ${_fmtElapsed(elapsed)}`;
+      if (info.slow_reason) _showSlowReason(info.slow_reason);
+      if (!starting) _upsertTrainCurve(info);
       document.getElementById('trainArtifactCard').classList.add('opacity-50');
     }
 
     function onTrainFinished(info) {
       _clearTrainStartWatchdog();
+      _stopTrainPrepHeartbeat();
+      _setTrainIndeterminate(false);
+      _trainHasEpoch = true;
       _trainStartForceArmed = false;
       _setTrainBusy(false);
       trainLastArtifact = info || null;
@@ -3449,12 +3568,15 @@
 
     function onTrainFailed(info) {
       _clearTrainStartWatchdog();
+      _stopTrainPrepHeartbeat();
+      _setTrainIndeterminate(false);
       _trainStartForceArmed = false;
       _setTrainBusy(false);
       const msg = (info && info.message) || '训练失败';
       document.getElementById('trainStatusDot').className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 ring-4 ring-rose-500/20';
       document.getElementById('trainStatusText').textContent = '训练失败';
       document.getElementById('trainArtifactCard').classList.add('opacity-50');
+      _updateTrainChartEmpty('训练未完成', msg);
       _showSlowReason(msg);
       const banner = document.getElementById('trainGpuBanner');
       if (banner) {

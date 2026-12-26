@@ -1763,6 +1763,30 @@ class StudioMainWindow(QtWidgets.QMainWindow):
     def _on_ai_thread_finished(self):
         self._ai_worker = None
 
+    def _emit_train_starting(
+        self,
+        *,
+        message: str,
+        total: int = 0,
+        run_name: str = "",
+        display_name: str = "",
+        device: str = "",
+        elapsed_sec: float = 0,
+    ) -> None:
+        self._call_js(
+            "onTrainProgress",
+            {
+                "status": "starting",
+                "epoch": 0,
+                "total": max(0, int(total or 0)),
+                "run_name": run_name or "",
+                "display_name": display_name or run_name or "",
+                "device": device or "",
+                "elapsed_sec": round(float(elapsed_sec or 0), 1),
+                "slow_reason": message,
+            },
+        )
+
     def start_train(self):
         print("[Studio] start_train requested")
         if self._train_worker is not None and self._train_worker.isRunning():
@@ -1775,6 +1799,8 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             self._train_worker.terminate()
             self._train_worker.wait(2000)
             self._train_worker = None
+        # 立刻回写准备态，避免等 getTrainRequest / 探卡期间界面空白
+        self._emit_train_starting(message="正在读取训练参数…")
         self.view.page().runJavaScript(
             "typeof getTrainRequest==='function' ? JSON.stringify(getTrainRequest()) : 'null'",
             self._on_train_request_json,
@@ -1782,6 +1808,7 @@ class StudioMainWindow(QtWidgets.QMainWindow):
 
     def _on_train_request_json(self, raw):
         try:
+            self._emit_train_starting(message="正在校验数据集与训练参数…")
             payload = None
             if isinstance(raw, dict):
                 payload = raw
@@ -1811,6 +1838,17 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                     {"message": "请先选择或导出训练数据集（data.yaml）"},
                 )
                 return
+            epochs_hint = int(payload.get("epochs") or 0)
+            display_hint = str(
+                payload.get("display_name")
+                or payload.get("run_name")
+                or Path(str(payload.get("data_yaml"))).stem
+            )
+            self._emit_train_starting(
+                message="正在检测 GPU / CUDA 环境…",
+                total=epochs_hint,
+                display_name=display_hint,
+            )
             env = probe_gpu_env()
             if not env.cuda_available:
                 self._call_js(
@@ -1820,6 +1858,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 self.push_gpu_status()
                 return
             try:
+                self._emit_train_starting(
+                    message="正在检查 data.yaml 与样本路径…",
+                    total=epochs_hint,
+                    display_name=display_hint,
+                    device=env.train_device,
+                )
                 inspect_train_dataset(payload["data_yaml"])
                 request = parse_train_request(payload, _TRAIN_RUNS_DIR)
             except Exception as exc:  # noqa: BLE001
@@ -1836,17 +1880,12 @@ class StudioMainWindow(QtWidgets.QMainWindow):
                 f"[Studio] TrainWorker start epochs={request.epochs} "
                 f"data={request.data_yaml}"
             )
-            self._call_js(
-                "onTrainProgress",
-                {
-                    "status": "starting",
-                    "epoch": 0,
-                    "total": request.epochs,
-                    "run_name": request.run_name,
-                    "display_name": request.display_name,
-                    "device": "",
-                    "elapsed_sec": 0,
-                },
+            self._emit_train_starting(
+                message="训练进程已启动，正在加载依赖与权重…",
+                total=request.epochs,
+                run_name=request.run_name,
+                display_name=request.display_name,
+                device=env.train_device,
             )
             worker.start()
         except Exception as exc:  # noqa: BLE001

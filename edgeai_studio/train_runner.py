@@ -396,6 +396,12 @@ class TrainWorker(QThread):
         self.progress.emit(payload)
 
     def _train(self) -> dict:
+        self._emit_progress(
+            epoch=0,
+            total=self._req.epochs,
+            status="starting",
+            slow_reason="正在导入 ultralytics / PyTorch…",
+        )
         try:
             from ultralytics import YOLO
         except ImportError as exc:
@@ -403,6 +409,12 @@ class TrainWorker(QThread):
                 "未安装训练依赖 ultralytics。请在当前环境执行：pip install ultralytics"
             ) from exc
 
+        self._emit_progress(
+            epoch=0,
+            total=self._req.epochs,
+            status="starting",
+            slow_reason="正在检测 GPU / CUDA…",
+        )
         from edgeai_studio.gpu_env import probe_gpu_env
 
         env = probe_gpu_env()
@@ -448,10 +460,71 @@ class TrainWorker(QThread):
             total=self._req.epochs,
             device=device_label,
             status="starting",
-            slow_reason=f"加载权重：{Path(weights).name}",
+            slow_reason=f"正在加载权重：{Path(weights).name}",
         )
         model = YOLO(weights)
         worker = self
+        _batch_last_emit = [0.0]
+
+        def on_pretrain_routine_start(trainer) -> None:  # noqa: ARG001
+            worker._emit_progress(
+                epoch=0,
+                total=self._req.epochs,
+                device=device_label,
+                status="starting",
+                slow_reason="正在初始化训练例程（构建 dataloader）…",
+            )
+
+        def on_train_start(trainer) -> None:
+            total = int(getattr(trainer, "epochs", self._req.epochs) or self._req.epochs)
+            worker._emit_progress(
+                epoch=0,
+                total=total,
+                device=device_label,
+                status="starting",
+                slow_reason="训练循环已启动，正在预热 CUDA / 跑首个 batch…",
+            )
+
+        def on_train_epoch_start(trainer) -> None:
+            epoch = int(trainer.epoch) + 1
+            total = int(trainer.epochs)
+            worker._emit_progress(
+                epoch=max(0, epoch - 1),
+                total=total,
+                device=device_label,
+                status="starting" if epoch <= 1 else "running",
+                slow_reason=f"开始 Epoch {epoch} / {total}…",
+            )
+
+        def on_train_batch_end(trainer) -> None:
+            # 首个 epoch 前给心跳，避免长时间无回调
+            now = time.time()
+            if now - _batch_last_emit[0] < 1.5:
+                return
+            _batch_last_emit[0] = now
+            epoch = int(getattr(trainer, "epoch", 0)) + 1
+            total = int(getattr(trainer, "epochs", self._req.epochs) or self._req.epochs)
+            batch_i = getattr(trainer, "batch_i", None)
+            nb = getattr(trainer, "nb", None)
+            if batch_i is not None and nb:
+                msg = f"Epoch {epoch}/{total} · batch {int(batch_i) + 1}/{int(nb)}"
+            else:
+                msg = f"Epoch {epoch}/{total} · 训练中…"
+            box_loss = None
+            try:
+                loss_items = trainer.loss_items
+                if loss_items is not None and len(loss_items) > 0:
+                    box_loss = float(loss_items[0])
+            except Exception:
+                box_loss = None
+            worker._emit_progress(
+                epoch=epoch if epoch > 1 else 0,
+                total=total,
+                box_loss=box_loss,
+                device=device_label,
+                status="starting" if epoch <= 1 else "running",
+                slow_reason=msg,
+            )
 
         def on_train_epoch_end(trainer) -> None:
             epoch = int(trainer.epoch) + 1
@@ -498,9 +571,26 @@ class TrainWorker(QThread):
                 slow_reason=slow_reason,
             )
 
-        model.add_callback("on_train_epoch_end", on_train_epoch_end)
-        model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
+        for cb_name, cb_fn in (
+            ("on_pretrain_routine_start", on_pretrain_routine_start),
+            ("on_train_start", on_train_start),
+            ("on_train_epoch_start", on_train_epoch_start),
+            ("on_train_batch_end", on_train_batch_end),
+            ("on_train_epoch_end", on_train_epoch_end),
+            ("on_fit_epoch_end", on_fit_epoch_end),
+        ):
+            try:
+                model.add_callback(cb_name, cb_fn)
+            except Exception:  # noqa: BLE001 — 旧版 ultralytics 可能缺部分回调
+                pass
 
+        self._emit_progress(
+            epoch=0,
+            total=self._req.epochs,
+            device=device_label,
+            status="starting",
+            slow_reason="正在进入 YOLO.train（缓存数据集 / 编译 CUDA 内核）…",
+        )
         train_kwargs = {
             "data": self._req.data_yaml,
             "epochs": self._req.epochs,
