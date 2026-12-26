@@ -1,0 +1,29 @@
+  <!-- ================= 页面 1：数据集管理 ================= -->
+  <section id="page-dataset" class="flex flex-1 flex-col overflow-y-auto p-6 space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-lg font-semibold">数据集管理</h1>
+        <p class="text-slate-400 mt-0.5">支持图片 / 文件夹 / 视频抽帧导入与批量 AI 预标注</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openImportModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          导入本地文件 / 文件夹
+        </button>
+        <button onclick="runBatchAIPrelabel()" class="px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-400 transition">⚡ 批量 AI 预标注</button>
+        <button onclick="switchPage('annotate')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition">进入标注工作台 →</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">总图像样本</div><div id="dsTotalCount" class="text-2xl font-bold mt-1 font-mono">0 张</div></div>
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">质检验收进度</div><div id="dsVerifiedStat" class="text-2xl font-bold text-emerald-400 mt-1 font-mono">0 / 0</div></div>
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">标注框总数</div><div id="dsTotalBoxes" class="text-2xl font-bold text-indigo-400 mt-1 font-mono">0</div></div>
+      <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4"><div class="text-slate-400">训练/验证划分</div><div class="text-2xl font-bold text-blue-400 mt-1 font-mono">—</div></div>
+    </div>
+
+    <div class="theme-panel bg-[#111827] border border-slate-800 rounded-xl p-4 flex-1">
+      <div class="flex items-center justify-between mb-4"><span class="font-medium text-sm">样本图库网格预览</span><span class="text-slate-400">点击「去标注」直接定位至该帧</span></div>
+      <div id="datasetGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3"></div>
+    </div>
+  </section>

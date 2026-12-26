@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from edgeai_studio.device_crypto import decrypt_secret, encrypt_secret
 from edgeai_studio.paths import DEVICES_PATH
 
 ProgressCb = Callable[[dict[str, Any]], None]
@@ -30,12 +31,35 @@ class EdgeDevice:
     last_error: str = ""
 
     def to_public_dict(self) -> dict[str, Any]:
-        """给前端的字段；密码仍带回表单编辑，不写进日志。"""
+        """给前端的字段；内存中为明文以便表单编辑，不写进日志。"""
         return asdict(self)
+
+    def to_storage_dict(self) -> dict[str, Any]:
+        """落盘字段：密码以 Fernet 密文存储。"""
+        row = self.to_public_dict()
+        row["password"] = encrypt_secret(self.password)
+        return row
 
 
 def devices_path() -> Path:
     return _DEVICES_PATH
+
+
+def _device_from_dict(item: dict[str, Any], *, fallback_id: str) -> EdgeDevice:
+    stored_pw = str(item.get("password") or "")
+    return EdgeDevice(
+        id=str(item.get("id") or fallback_id),
+        name=str(item.get("name") or item.get("host") or "device"),
+        host=str(item.get("host") or "").strip(),
+        port=int(item.get("port") or 22),
+        username=str(item.get("username") or "root"),
+        password=decrypt_secret(stored_pw),
+        remote_dir=str(item.get("remote_dir") or "/userdata/models"),
+        selected=bool(item.get("selected", True)),
+        online=item.get("online"),
+        model=str(item.get("model") or "待下发"),
+        last_error=str(item.get("last_error") or ""),
+    )
 
 
 def load_devices() -> list[EdgeDevice]:
@@ -51,21 +75,7 @@ def load_devices() -> list[EdgeDevice]:
         if not isinstance(item, dict):
             continue
         try:
-            out.append(
-                EdgeDevice(
-                    id=str(item.get("id") or f"dev-{len(out)+1}"),
-                    name=str(item.get("name") or item.get("host") or "device"),
-                    host=str(item.get("host") or "").strip(),
-                    port=int(item.get("port") or 22),
-                    username=str(item.get("username") or "root"),
-                    password=str(item.get("password") or ""),
-                    remote_dir=str(item.get("remote_dir") or "/userdata/models"),
-                    selected=bool(item.get("selected", True)),
-                    online=item.get("online"),
-                    model=str(item.get("model") or "待下发"),
-                    last_error=str(item.get("last_error") or ""),
-                )
-            )
+            out.append(_device_from_dict(item, fallback_id=f"dev-{len(out)+1}"))
         except (TypeError, ValueError):
             continue
     return out
@@ -77,22 +87,10 @@ def save_devices(devices: list[dict[str, Any]] | list[EdgeDevice]) -> Path:
     rows: list[dict[str, Any]] = []
     for d in devices:
         if isinstance(d, EdgeDevice):
-            rows.append(d.to_public_dict())
+            rows.append(d.to_storage_dict())
         elif isinstance(d, dict):
             rows.append(
-                EdgeDevice(
-                    id=str(d.get("id") or f"dev-{len(rows)+1}"),
-                    name=str(d.get("name") or d.get("host") or "device"),
-                    host=str(d.get("host") or "").strip(),
-                    port=int(d.get("port") or 22),
-                    username=str(d.get("username") or "root"),
-                    password=str(d.get("password") or ""),
-                    remote_dir=str(d.get("remote_dir") or "/userdata/models"),
-                    selected=bool(d.get("selected", True)),
-                    online=d.get("online"),
-                    model=str(d.get("model") or "待下发"),
-                    last_error=str(d.get("last_error") or ""),
-                ).to_public_dict()
+                _device_from_dict(d, fallback_id=f"dev-{len(rows)+1}").to_storage_dict()
             )
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(

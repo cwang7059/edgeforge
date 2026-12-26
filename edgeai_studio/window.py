@@ -23,6 +23,7 @@ from edgeai_studio.controllers import (
     TrainController,
 )
 from edgeai_studio.paths import DEFAULT_PROTOTYPE
+from edgeai_studio.prototype import load_prototype_html
 
 
 class StudioWebPage(QWebEnginePage):
@@ -238,10 +239,9 @@ class StudioMainWindow(QtWidgets.QMainWindow):
         super().closeEvent(event)
 
     def _load_prototype(self):
-        """Load HTML from disk with cache-bust so prototype edits show up immediately."""
-        url = QUrl.fromLocalFile(str(self._prototype_path))
-        url.setQuery(f"v={int(QtCore.QDateTime.currentMSecsSinceEpoch())}")
-        self.view.load(url)
+        """Assemble partials + load HTML (cache-bust via assembled stamp)."""
+        html, base = load_prototype_html(self._prototype_path)
+        self.view.setHtml(html, base)
 
     def reload_prototype(self):
         self._load_prototype()
