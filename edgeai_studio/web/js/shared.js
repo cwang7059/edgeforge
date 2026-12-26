@@ -654,7 +654,11 @@ function switchPage(pageId, fromShell, opts) {
   if (skipRender) return;
   if (pageId === 'dataset') {
     renderDatasetGrid();
-    if (typeof requestExportedDatasetsList === 'function') requestExportedDatasetsList();
+    if (typeof switchDatasetTab === 'function') {
+      switchDatasetTab(typeof _datasetTab !== 'undefined' ? _datasetTab : 'samples');
+    } else if (typeof requestExportedDatasetsList === 'function') {
+      requestExportedDatasetsList();
+    }
   }
   if (pageId === 'annotate') {
     renderThumbs();

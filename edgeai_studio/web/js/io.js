@@ -123,8 +123,30 @@ function onExportYoloResult(info) {
     return;
   }
   showToast(info.message || 'YOLO 导出完成，已绑定训练数据集');
+  if (typeof switchDatasetTab === 'function') {
+    // 下次回到数据集页可直接看历史；不打断导出走训练
+    _datasetTab = 'exports';
+  }
   if (typeof requestExportedDatasetsList === 'function') requestExportedDatasetsList();
   if (typeof switchPage === 'function') switchPage('train');
+}
+
+let _datasetTab = 'samples';
+
+function switchDatasetTab(tab) {
+  _datasetTab = tab === 'exports' ? 'exports' : 'samples';
+  const samples = document.getElementById('dsPanelSamples');
+  const exports = document.getElementById('dsPanelExports');
+  const btnS = document.getElementById('ds-tab-samples');
+  const btnE = document.getElementById('ds-tab-exports');
+  if (samples) samples.classList.toggle('hidden', _datasetTab !== 'samples');
+  if (exports) exports.classList.toggle('hidden', _datasetTab !== 'exports');
+  const on = 'px-3 py-1.5 rounded-md bg-blue-600 text-white text-[12px] font-medium transition';
+  const off = 'px-3 py-1.5 rounded-md text-slate-400 hover:text-blue-400 text-[12px] transition';
+  if (btnS) btnS.className = _datasetTab === 'samples' ? on : off;
+  if (btnE) btnE.className = _datasetTab === 'exports' ? on : off;
+  if (_datasetTab === 'exports') requestExportedDatasetsList();
+  else if (typeof renderDatasetGrid === 'function') renderDatasetGrid();
 }
 
 function requestExportedDatasetsList() {
