@@ -44,6 +44,20 @@
       </div>
     </div>
 
+    <!-- 按类查看：过滤帧 + 实例跳转 + 本框改类 -->
+    <div id="labelBrowseBar" class="hidden shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 flex flex-wrap items-center gap-2 relative z-20">
+      <span class="text-[11px] text-amber-200/90 shrink-0">按类查看</span>
+      <span id="labelBrowseSwatch" class="w-3 h-3 rounded-sm border border-white/20 shrink-0" style="background:#6366f1"></span>
+      <span id="labelBrowseTitle" class="text-[13px] font-medium text-amber-50 truncate max-w-[10rem]">—</span>
+      <span id="labelBrowsePos" class="font-mono text-[11px] text-amber-100/80 shrink-0">0 / 0</span>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="prevLabelInstance()" class="px-2 py-0.5 rounded-md bg-[#0B0F17]/70 border border-amber-500/30 text-[11px] text-amber-50 hover:bg-amber-500/20" title="上一处实例 (J)">‹ 上一处 <kbd class="opacity-60 font-mono">J</kbd></button>
+        <button type="button" onclick="nextLabelInstance()" class="px-2 py-0.5 rounded-md bg-[#0B0F17]/70 border border-amber-500/30 text-[11px] text-amber-50 hover:bg-amber-500/20" title="下一处实例 (K)">下一处 <kbd class="opacity-60 font-mono">K</kbd> ›</button>
+      </div>
+      <div id="labelBrowseReclass" class="flex items-center gap-1.5 min-w-0 flex-1 justify-end"></div>
+      <button type="button" onclick="exitLabelBrowse()" class="shrink-0 px-2 py-0.5 rounded-md border border-slate-600 text-[11px] text-slate-300 hover:text-white hover:border-slate-400" title="退出按类查看 (Esc)">退出 <kbd class="opacity-60 font-mono">Esc</kbd></button>
+    </div>
+
     <div id="annotateWorkspace" class="flex-1 flex overflow-hidden">
       <!-- 左侧工具栏 -->
       <aside class="theme-panel order-1 w-12 bg-[#111827] border-r border-slate-800 flex flex-col items-center py-3 gap-2 shrink-0">
@@ -114,6 +128,7 @@
             <button onclick="setFilter('pass')" id="flt-pass" class="py-1 rounded text-slate-400" title="质检合格">✓</button>
             <button onclick="setFilter('reject')" id="flt-reject" class="py-1 rounded text-slate-400" title="质检不合格">✕</button>
           </div>
+          <div id="labelBrowseFilmHint" class="hidden text-[10px] text-amber-300/90 leading-relaxed px-0.5">帧列已按类过滤</div>
         </div>
         <div id="thumbList" class="flex-1 overflow-y-auto p-2 space-y-2 scroll-smooth"></div>
       </section>
@@ -127,7 +142,7 @@
           <button onclick="switchRightTab('vlm')" id="tab-vlm" class="flex-1 py-2.5 text-center font-medium text-slate-400">图文描述</button>
         </div>
         <div id="panel-objects" class="flex-1 p-3 overflow-y-auto space-y-3">
-          <div class="text-[11px] text-slate-400">下拉切换类别；颜色与标签强绑定且互斥；✎ 可改名称</div>
+          <div id="objectsListHint" class="text-[11px] text-slate-400">下拉切换类别；颜色与标签强绑定且互斥；✎ 可改名称</div>
           <div id="objectsList" class="space-y-2"></div>
           <div class="pt-3 border-t border-slate-800 space-y-2">
             <div class="text-[11px] text-slate-400">本帧质检备注</div>
@@ -137,7 +152,7 @@
         <div id="panel-labels" class="hidden flex-1 p-3 overflow-y-auto space-y-3">
           <div class="space-y-2">
             <div class="flex items-start justify-between gap-2">
-              <div class="text-[11px] text-slate-400 leading-relaxed">勾选批量管理；点击行选用；颜色与标签强绑定且互斥</div>
+              <div class="text-[11px] text-slate-400 leading-relaxed">点右侧数量查看该类全部实例；点行名选用；勾选可批量管理</div>
               <div class="flex flex-wrap gap-1 justify-end shrink-0">
                 <button type="button" onclick="addLabelsBulk()" class="text-[11px] px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-blue-300 hover:border-blue-500/40" title="一次添加多个标签名">批量添加</button>
                 <button type="button" onclick="clearUnusedLabels()" class="text-[11px] px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-amber-300 hover:border-amber-500/40" title="删除当前任务中没有任何标注框的标签">清除未使用</button>

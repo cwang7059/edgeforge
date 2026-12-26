@@ -419,18 +419,23 @@ function renderBoxes() {
   const shapes = document.getElementById('shapesLayer');
   if (hideAllBoxes || !frames.length) { layer.innerHTML = ''; shapes.innerHTML = ''; return; }
   const opacity = Number(document.getElementById('opacitySlider').value);
-  const hexOpacity = Math.round(opacity * 255).toString(16).padStart(2, '0');
+  const browsing = !!labelBrowseName;
 
   layer.innerHTML = frames[currentIndex].boxes.filter(isRect).map(b => {
     if (!shapeVisible(b)) return '';
     const color = getAnnColor(b);
     const selected = b.id === selectedBoxId;
+    const focus = browsing && b.label === labelBrowseName;
+    const dim = browsing && !focus;
+    const fillA = dim ? Math.max(0.04, opacity * 0.25) : opacity;
+    const hexOpacity = Math.round(fillA * 255).toString(16).padStart(2, '0');
     const handles = selected
       ? RESIZE_HANDLES.map(h => `<div class="bbox-handle ${h}" onmousedown="startResizeBox(event, ${b.id}, '${h}')"></div>`).join('')
       : '';
+    const ring = selected ? 'ring-2 ring-white z-10' : (focus ? 'ring-1 ring-amber-300/80 z-[5]' : '');
     return `
-      <div data-box-id="${b.id}" onmousedown="startDragBox(event, ${b.id})" class="bbox-item absolute cursor-move ${selected ? 'ring-2 ring-white z-10' : ''}"
-           style="left:${b.x}%; top:${b.y}%; width:${b.w}%; height:${b.h}%; border: 2px solid ${color}; background-color: ${color}${hexOpacity};">
+      <div data-box-id="${b.id}" onmousedown="startDragBox(event, ${b.id})" class="bbox-item absolute cursor-move ${ring}"
+           style="left:${b.x}%; top:${b.y}%; width:${b.w}%; height:${b.h}%; border: 2px solid ${color}; background-color: ${color}${hexOpacity};${dim ? ' opacity:0.28;' : ''}">
         <div class="absolute -top-5 -left-0.5 px-1.5 py-0.2 rounded-t text-[10px] font-medium text-white flex items-center gap-1 whitespace-nowrap cursor-pointer" style="background:${color}"
              title="双击改名称" onmousedown="event.stopPropagation()" ondblclick="event.stopPropagation(); renameBoxLabel(${b.id})">
           <span>${_escapeHtml(b.conf ? `${b.label} · ${b.conf}` : b.label)}</span>
@@ -444,8 +449,15 @@ function renderBoxes() {
     if (!shapeVisible(b) || !b.points?.length) return '';
     const color = getAnnColor(b);
     const isSel = b.id === selectedBoxId;
+    const focus = browsing && b.label === labelBrowseName;
+    const dim = browsing && !focus;
+    const fillOp = dim ? Math.max(0.04, opacity * 0.25) : opacity;
     const pts = b.points.map(p => `${p.x},${p.y}`).join(' ');
-    const stroke = isSel ? 'stroke-width="0.9" stroke="#fff" stroke-dasharray="1.2 0.6"' : `stroke-width="0.55" stroke="${color}"`;
+    const stroke = isSel
+      ? 'stroke-width="0.9" stroke="#fff" stroke-dasharray="1.2 0.6"'
+      : focus
+        ? `stroke-width="0.75" stroke="${color}"`
+        : `stroke-width="0.55" stroke="${color}"`;
     const labelPt = b.points[0];
     const vertices = b.points.map((p, i) => {
       if (isSel) {
@@ -458,9 +470,9 @@ function renderBoxes() {
       return '';
     }).join('');
     const body = b.type === 'polygon'
-      ? `<polygon points="${pts}" fill="${color}" fill-opacity="${opacity}" ${stroke} vector-effect="non-scaling-stroke" style="cursor:pointer" onmousedown="selectShape(${b.id})" ondblclick="insertPolyVertex(event, ${b.id})"/>`
+      ? `<polygon points="${pts}" fill="${color}" fill-opacity="${fillOp}" ${stroke} vector-effect="non-scaling-stroke" style="cursor:pointer" onmousedown="selectShape(${b.id})" ondblclick="insertPolyVertex(event, ${b.id})"/>`
       : `<polyline points="${pts}" fill="none" stroke="${isSel ? '#fff' : color}" stroke-width="${isSel ? 0.9 : 0.55}" ${isSel ? 'stroke-dasharray="1.2 0.6"' : ''} vector-effect="non-scaling-stroke" style="cursor:pointer;pointer-events:stroke" onmousedown="selectShape(${b.id})" ondblclick="insertPolyVertex(event, ${b.id})"/>`;
-    return `<g class="shape-hit" data-box-id="${b.id}" style="pointer-events:auto">
+    return `<g class="shape-hit" data-box-id="${b.id}" style="pointer-events:auto;${dim ? 'opacity:0.28' : ''}">
       ${body}
       ${vertices}
       <text x="${labelPt.x}" y="${Math.max(2, labelPt.y - 1.5)}" fill="#fff" font-size="2.2" style="paint-order:stroke;stroke:${color};stroke-width:0.6px;pointer-events:none">${b.label}</text>
@@ -472,8 +484,14 @@ function selectShape(id) {
   if (isDraggingVertex) return;
   selectedBoxId = id;
   selectedVertexIndex = -1;
+  if (labelBrowseName) {
+    refreshLabelBrowseInstances();
+    const idx = labelBrowseInst.findIndex((x) => x.fi === currentIndex && x.id === id);
+    if (idx >= 0) labelBrowseIdx = idx;
+  }
   renderBoxes();
   renderObjectsList();
+  syncLabelBrowseBar();
 }
 
 function syncPolyDom(box) {
@@ -570,6 +588,14 @@ function syncRectDom(box) {
   el.style.height = `${box.h}%`;
 }
 
+function _syncBrowseCursorToSelection() {
+  if (!labelBrowseName) return;
+  refreshLabelBrowseInstances();
+  const idx = labelBrowseInst.findIndex((x) => x.fi === currentIndex && x.id === selectedBoxId);
+  if (idx >= 0) labelBrowseIdx = idx;
+  syncLabelBrowseBar();
+}
+
 function startDragBox(e, boxId) {
   if (e.target.classList.contains('bbox-handle')) return;
   e.stopPropagation();
@@ -578,7 +604,7 @@ function startDragBox(e, boxId) {
   const needSelect = selectedBoxId !== boxId;
   selectedBoxId = boxId;
   selectedVertexIndex = -1;
-  if (needSelect) { renderBoxes(); renderObjectsList(); }
+  if (needSelect) { renderBoxes(); renderObjectsList(); _syncBrowseCursorToSelection(); }
   else renderObjectsList();
   pushHistory();
   const p = getPctCoords(e);
@@ -591,7 +617,7 @@ function startResizeBox(e, boxId, handle) {
   if (!box || !isRect(box)) return;
   const needSelect = selectedBoxId !== boxId;
   selectedBoxId = boxId;
-  if (needSelect) { renderBoxes(); renderObjectsList(); }
+  if (needSelect) { renderBoxes(); renderObjectsList(); _syncBrowseCursorToSelection(); }
   pushHistory();
   isResizingBox = true;
   resizeBox = box;
@@ -639,11 +665,34 @@ function changeBoxLabel(id, lbl) {
   pushHistory();
   const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
   if (!b) return;
+  const prevLabel = b.label;
   ensureLabelInLibrary(name);
   b.label = name;
   b.color = getLabelColor(name);
   b.source = '人工确认';
   b.conf = null;
+  if (labelBrowseName && prevLabel === labelBrowseName && name !== labelBrowseName) {
+    refreshLabelBrowseInstances();
+    if (!labelBrowseInst.length) {
+      const gone = labelBrowseName;
+      labelBrowseName = null;
+      labelBrowseInst = [];
+      labelBrowseIdx = -1;
+      renderAll();
+      showToast(`「${gone}」已无实例，已退出按类查看`);
+      return;
+    }
+    labelBrowseIdx = Math.min(Math.max(0, labelBrowseIdx), labelBrowseInst.length - 1);
+    const hit = labelBrowseInst[labelBrowseIdx];
+    if (hit) {
+      selectFrame(hit.fi, hit.id);
+      return;
+    }
+  } else if (labelBrowseName) {
+    refreshLabelBrowseInstances();
+    const idx = labelBrowseInst.findIndex((x) => x.fi === currentIndex && x.id === id);
+    if (idx >= 0) labelBrowseIdx = idx;
+  }
   renderAll();
 }
 
@@ -711,7 +760,25 @@ async function pickNewLabelColor() {
 }
 
 function toggleBoxVis(id) { const b = frames[currentIndex].boxes.find(x => x.id === id); if (b) b.visible = !b.visible; renderAll(); }
-function removeBox(id) { pushHistory(); frames[currentIndex].boxes = frames[currentIndex].boxes.filter(x => x.id !== id); renderAll(); }
+function removeBox(id) {
+  pushHistory();
+  frames[currentIndex].boxes = frames[currentIndex].boxes.filter(x => x.id !== id);
+  if (selectedBoxId === id) selectedBoxId = frames[currentIndex].boxes[0]?.id || null;
+  if (labelBrowseName) {
+    refreshLabelBrowseInstances();
+    if (!labelBrowseInst.length) {
+      const gone = labelBrowseName;
+      labelBrowseName = null;
+      labelBrowseInst = [];
+      labelBrowseIdx = -1;
+      renderAll();
+      showToast(`「${gone}」已无实例，已退出按类查看`);
+      return;
+    }
+    labelBrowseIdx = Math.min(Math.max(0, labelBrowseIdx), labelBrowseInst.length - 1);
+  }
+  renderAll();
+}
 
 function _boxLabelOptionsHtml(current) {
   const names = [...new Set([
@@ -725,19 +792,42 @@ function _boxLabelOptionsHtml(current) {
 
 function renderObjectsList() {
   const f = frames[currentIndex];
+  const hint = document.getElementById('objectsListHint');
   if (!f) {
     document.getElementById('objCountBadge').textContent = '0';
     document.getElementById('objectsList').innerHTML = `<div class="text-center py-6 text-slate-500">暂无样本，请先导入图片或文件夹</div>`;
+    if (hint) hint.textContent = '下拉切换类别；颜色与标签强绑定且互斥；✎ 可改名称';
     return;
   }
+  let list = f.boxes.slice();
+  if (labelBrowseName) {
+    list = [
+      ...list.filter((b) => b.label === labelBrowseName),
+      ...list.filter((b) => b.label !== labelBrowseName),
+    ];
+    const nFocus = f.boxes.filter((b) => b.label === labelBrowseName).length;
+    if (hint) {
+      hint.innerHTML = `按类查看「<span class="text-amber-300">${_escapeHtml(labelBrowseName)}</span>」· 本帧 ${nFocus} 个 · 顶部条可改类 · <kbd class="font-mono text-[10px]">J/K</kbd> 跳转`;
+    }
+  } else if (hint) {
+    hint.textContent = '下拉切换类别；颜色与标签强绑定且互斥；✎ 可改名称';
+  }
   document.getElementById('objCountBadge').textContent = f.boxes.length;
-  document.getElementById('objectsList').innerHTML = f.boxes.length ? f.boxes.map(b => `
-    <div onclick="selectedBoxId=${b.id}; renderBoxes(); renderObjectsList();" class="theme-subpanel p-2.5 rounded-lg border space-y-2 cursor-pointer ${b.id===selectedBoxId ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+  document.getElementById('objectsList').innerHTML = list.length ? list.map(b => {
+    const focus = labelBrowseName && b.label === labelBrowseName;
+    const selected = b.id === selectedBoxId;
+    const border = selected
+      ? 'border-blue-500 bg-blue-500/10'
+      : focus
+        ? 'border-amber-500/50 bg-amber-500/5'
+        : 'border-slate-800 bg-[#0B0F17]';
+    return `
+    <div onclick="selectedBoxId=${b.id}; renderBoxes(); renderObjectsList(); syncLabelBrowseBar();" class="theme-subpanel p-2.5 rounded-lg border space-y-2 cursor-pointer ${border}">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${getAnnColor(b)}"></span>
           <div class="min-w-0">
-            <div class="font-medium truncate">${_escapeHtml(b.label)} <span class="text-[10px] text-slate-500">${shapeTypeName[b.type || 'rect'] || ''}</span></div>
+            <div class="font-medium truncate">${_escapeHtml(b.label)} <span class="text-[10px] text-slate-500">${shapeTypeName[b.type || 'rect'] || ''}</span>${focus ? ' <span class="text-[10px] text-amber-400">此类</span>' : ''}</div>
             <div class="text-[10px] text-slate-400">${_escapeHtml(b.source || '')}${b.conf != null ? ` · ${b.conf}` : ''}</div>
           </div>
         </div>
@@ -750,11 +840,12 @@ function renderObjectsList() {
       </div>
       <div onclick="event.stopPropagation()" class="flex items-center gap-1.5">
         <span class="text-[10px] text-slate-500 shrink-0">类别</span>
-        <select onchange="changeBoxLabel(${b.id}, this.value)" class="theme-subpanel flex-1 min-w-0 bg-[#0B0F17] border border-slate-700 rounded-md px-1.5 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500" title="切换到标签库中的类别">
+        <select onchange="changeBoxLabel(${b.id}, this.value)" class="theme-subpanel flex-1 min-w-0 bg-[#0B0F17] border ${selected || focus ? 'border-amber-500/50' : 'border-slate-700'} rounded-md px-1.5 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500" title="切换到标签库中的类别">
           ${_boxLabelOptionsHtml(b.label)}
         </select>
       </div>
-    </div>`).join('') : `<div class="text-center py-6 text-slate-500">当前帧暂无标注；可用矩形 / 多边形 / 折线绘制，或按 C 复制上一帧</div>`;
+    </div>`;
+  }).join('') : `<div class="text-center py-6 text-slate-500">当前帧暂无标注；可用矩形 / 多边形 / 折线绘制，或按 C 复制上一帧</div>`;
 }
 
 function setAnnColor(id, color) {
@@ -810,6 +901,143 @@ function removeBoxesWithLabel(name) {
     if (!cur.some((b) => b.id === selectedBoxId)) selectedBoxId = cur[0]?.id || null;
   }
   return removed;
+}
+
+/** 按类查看：过滤含该类的帧，并在实例间跳转 */
+let labelBrowseName = null;
+let labelBrowseInst = [];
+let labelBrowseIdx = -1;
+
+function frameHasLabel(f, name) {
+  return !!(f && name && (f.boxes || []).some((b) => b && b.label === name));
+}
+
+function collectLabelInstances(name) {
+  const out = [];
+  if (!name) return out;
+  frames.forEach((f, fi) => {
+    (f.boxes || []).forEach((b) => {
+      if (b && b.label === name) out.push({ fi, id: b.id });
+    });
+  });
+  return out;
+}
+
+function refreshLabelBrowseInstances() {
+  if (!labelBrowseName) {
+    labelBrowseInst = [];
+    labelBrowseIdx = -1;
+    return;
+  }
+  const prev = labelBrowseIdx >= 0 ? labelBrowseInst[labelBrowseIdx] : null;
+  labelBrowseInst = collectLabelInstances(labelBrowseName);
+  if (!labelBrowseInst.length) {
+    labelBrowseIdx = -1;
+    return;
+  }
+  if (prev) {
+    const same = labelBrowseInst.findIndex((x) => x.fi === prev.fi && x.id === prev.id);
+    if (same >= 0) { labelBrowseIdx = same; return; }
+  }
+  const onSel = labelBrowseInst.findIndex((x) => x.fi === currentIndex && x.id === selectedBoxId);
+  if (onSel >= 0) { labelBrowseIdx = onSel; return; }
+  const onFrame = labelBrowseInst.findIndex((x) => x.fi === currentIndex);
+  labelBrowseIdx = onFrame >= 0 ? onFrame : Math.min(Math.max(0, labelBrowseIdx), labelBrowseInst.length - 1);
+}
+
+function syncLabelBrowseBar() {
+  const bar = document.getElementById('labelBrowseBar');
+  const filmHint = document.getElementById('labelBrowseFilmHint');
+  if (!bar) return;
+  if (!labelBrowseName) {
+    bar.classList.add('hidden');
+    if (filmHint) filmHint.classList.add('hidden');
+    return;
+  }
+  refreshLabelBrowseInstances();
+  bar.classList.remove('hidden');
+  if (filmHint) filmHint.classList.remove('hidden');
+  const color = getLabelColor(labelBrowseName);
+  const swatch = document.getElementById('labelBrowseSwatch');
+  const title = document.getElementById('labelBrowseTitle');
+  const pos = document.getElementById('labelBrowsePos');
+  if (swatch) swatch.style.background = color;
+  if (title) title.textContent = labelBrowseName;
+  if (pos) {
+    pos.textContent = labelBrowseInst.length
+      ? `${labelBrowseIdx + 1} / ${labelBrowseInst.length}`
+      : '0 / 0';
+  }
+  const re = document.getElementById('labelBrowseReclass');
+  if (re) {
+    const b = frames[currentIndex]?.boxes?.find((x) => x.id === selectedBoxId);
+    if (b) {
+      re.innerHTML = `
+        <span class="text-[10px] text-amber-100/70 shrink-0">本框改类</span>
+        <select onchange="changeBoxLabel(${b.id}, this.value)" class="theme-subpanel max-w-[11rem] min-w-0 bg-[#0B0F17] border border-amber-500/40 rounded-md px-1.5 py-0.5 text-[11px] text-slate-100 focus:outline-none focus:border-amber-400" title="将当前选中框改到其它类别">
+          ${_boxLabelOptionsHtml(b.label)}
+        </select>`;
+    } else {
+      re.innerHTML = `<span class="text-[10px] text-amber-100/50">选中框后可改类</span>`;
+    }
+  }
+}
+
+function enterLabelBrowse(name) {
+  const n = String(name || '').trim();
+  if (!n) return;
+  const inst = collectLabelInstances(n);
+  if (!inst.length) {
+    showToast(`「${n}」暂无标注实例`);
+    return;
+  }
+  labelBrowseName = n;
+  activeLabel = n;
+  labelBrowseInst = inst;
+  const onSel = inst.findIndex((x) => x.fi === currentIndex && x.id === selectedBoxId);
+  const onFrame = inst.findIndex((x) => x.fi === currentIndex);
+  labelBrowseIdx = onSel >= 0 ? onSel : (onFrame >= 0 ? onFrame : 0);
+  if (typeof switchRightTab === 'function') switchRightTab('objects');
+  jumpToLabelBrowseIndex(labelBrowseIdx, { toast: true });
+}
+
+function exitLabelBrowse({ silent = false } = {}) {
+  if (!labelBrowseName) return;
+  labelBrowseName = null;
+  labelBrowseInst = [];
+  labelBrowseIdx = -1;
+  renderAll();
+  if (!silent) showToast('已退出按类查看');
+}
+
+function jumpToLabelBrowseIndex(i, { toast = false } = {}) {
+  refreshLabelBrowseInstances();
+  if (!labelBrowseName) return;
+  if (!labelBrowseInst.length) {
+    exitLabelBrowse({ silent: true });
+    showToast('该类已无实例');
+    return;
+  }
+  labelBrowseIdx = Math.max(0, Math.min(i, labelBrowseInst.length - 1));
+  const hit = labelBrowseInst[labelBrowseIdx];
+  selectFrame(hit.fi, hit.id);
+  if (toast) showToast(`查看「${labelBrowseName}」· ${labelBrowseIdx + 1}/${labelBrowseInst.length}`);
+}
+
+function prevLabelInstance() {
+  if (!labelBrowseName) return;
+  refreshLabelBrowseInstances();
+  if (!labelBrowseInst.length) { exitLabelBrowse({ silent: true }); showToast('该类已无实例'); return; }
+  if (labelBrowseIdx <= 0) { showToast('已是该类第一处'); return; }
+  jumpToLabelBrowseIndex(labelBrowseIdx - 1);
+}
+
+function nextLabelInstance() {
+  if (!labelBrowseName) return;
+  refreshLabelBrowseInstances();
+  if (!labelBrowseInst.length) { exitLabelBrowse({ silent: true }); showToast('该类已无实例'); return; }
+  if (labelBrowseIdx >= labelBrowseInst.length - 1) { showToast('已是该类最后一处'); return; }
+  jumpToLabelBrowseIndex(labelBrowseIdx + 1);
 }
 
 /** 标签库多选（批量删除 / 合并） */
@@ -903,13 +1131,22 @@ function renderLabelsList() {
     const n = used.has(l.name) ? countBoxesWithLabel(l.name) : 0;
     const nameHtml = _escapeHtml(l.name);
     const checked = selectedLabelNames.has(l.name) ? 'checked' : '';
+    const browsing = labelBrowseName === l.name;
+    const rowBorder = browsing
+      ? 'border-amber-500 bg-amber-500/10'
+      : activeLabel === l.name
+        ? 'border-blue-500 bg-blue-500/10'
+        : 'border-slate-800 bg-[#0B0F17]';
+    const countBtn = n
+      ? `<button type="button" onclick="event.stopPropagation(); enterLabelBrowse(labels[${idx}].name)" class="text-[10px] font-mono shrink-0 px-1.5 py-0.5 rounded ${browsing ? 'bg-amber-500/30 text-amber-100' : 'bg-slate-800 text-blue-300 hover:bg-blue-500/20'}" title="查看该类全部 ${n} 处实例">${n}</button>`
+      : `<span class="text-[10px] text-slate-600 font-mono shrink-0 px-1" title="暂无实例">0</span>`;
     return `
-    <div onclick="activeLabel=labels[${idx}].name; renderLabelsList();" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
+    <div onclick="activeLabel=labels[${idx}].name; renderLabelsList();" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${rowBorder}">
       <div class="flex items-center gap-2 min-w-0 flex-1">
         <input type="checkbox" ${checked} onclick="event.stopPropagation(); toggleLabelSelect(labels[${idx}].name, this.checked)" class="shrink-0 rounded border-slate-600 bg-[#0B0F17] text-blue-500 focus:ring-0 focus:ring-offset-0" title="勾选以批量操作">
         <button type="button" onclick="event.stopPropagation(); pickLabelColor(${idx})" class="w-6 h-6 rounded border border-slate-600 shrink-0" style="background:${l.color}" title="标签颜色（同类框共用）"></button>
         <span class="font-medium truncate" title="${nameHtml}">${nameHtml}</span>
-        <span class="text-[10px] text-slate-500 font-mono shrink-0">${n}</span>
+        ${countBtn}
       </div>
       <div class="flex items-center gap-0.5 shrink-0" onclick="event.stopPropagation()">
         <button type="button" onclick="renameLabel(${idx})" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-blue-300 hover:bg-slate-700/50" title="重命名">✎</button>
@@ -964,6 +1201,7 @@ async function renameLabel(idx) {
   lbl.name = name;
   if (used) renameBoxesLabel(oldName, name);
   if (activeLabel === oldName) activeLabel = name;
+  if (labelBrowseName === oldName) labelBrowseName = name;
   if (selectedLabelNames.has(oldName)) {
     selectedLabelNames.delete(oldName);
     selectedLabelNames.add(name);
@@ -993,6 +1231,11 @@ async function deleteLabel(idx) {
   if (dropBoxes) removed = removeBoxesWithLabel(name);
   labels.splice(idx, 1);
   selectedLabelNames.delete(name);
+  if (labelBrowseName === name) {
+    labelBrowseName = null;
+    labelBrowseInst = [];
+    labelBrowseIdx = -1;
+  }
   if (activeLabel === name) activeLabel = labels[0]?.name || '';
   renderAll();
   showToast(removed ? `已删除标签，并移除 ${removed} 个框` : `已删除标签：${name}`);
@@ -1118,18 +1361,28 @@ function generateVLMText() {
 }
 
 function renderThumbs() {
-  const filtered = frames.filter(f => currentFilter === 'all' || f.status === currentFilter);
+  const filtered = frames.filter((f) => {
+    if (currentFilter !== 'all' && f.status !== currentFilter) return false;
+    if (labelBrowseName && !frameHasLabel(f, labelBrowseName)) return false;
+    return true;
+  });
   document.getElementById('thumbList').innerHTML = filtered.map(f => {
     const idx = frames.indexOf(f), isActive = idx === currentIndex;
+    const nClass = labelBrowseName
+      ? (f.boxes || []).filter((b) => b && b.label === labelBrowseName).length
+      : 0;
     const badge = f.status === 'pass'
       ? '<span title="质检合格" class="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px]">✓</span>'
       : f.status === 'reject'
         ? '<span title="质检不合格" class="w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center text-[9px]">✕</span>'
         : '<span title="未验收" class="w-2.5 h-2.5 rounded-full bg-slate-500/80"></span>';
+    const countText = labelBrowseName
+      ? `#${String(f.id).padStart(2, '0')} · ${nClass}/${f.boxes.length}`
+      : `#${String(f.id).padStart(2, '0')} · ${f.boxes.length}框`;
     return `
       <div id="thumb-${idx}" onclick="selectFrame(${idx})" title="${f.fullName}" class="relative rounded-lg overflow-hidden cursor-pointer border-2 ${isActive ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-slate-800'}">
         <div class="relative aspect-[4/3] bg-[#1e2022]">${thumbMediaHtml(f, { stroke: 1.4 })}
-          <div class="absolute top-1 left-1 px-1 rounded bg-black/65 text-[9px] font-mono text-slate-200 z-[1]">#${String(f.id).padStart(2,'0')} · ${f.boxes.length}框</div>
+          <div class="absolute top-1 left-1 px-1 rounded bg-black/65 text-[9px] font-mono text-slate-200 z-[1]">${countText}</div>
           <div class="absolute top-1 right-1 z-[1]">${badge}</div>
           <div class="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/90 to-transparent z-[1]"><span class="font-mono text-[10px] text-slate-200">${f.shortName}</span></div>
         </div>
@@ -1149,7 +1402,7 @@ function renderThumbs() {
   syncStatusButtons();
 }
 
-function selectFrame(idx) {
+function selectFrame(idx, preferBoxId = null) {
   cancelPolyDraft();
   const realImg = document.getElementById('realCanvasImg');
   const empty = document.getElementById('canvasEmptyState');
@@ -1172,7 +1425,14 @@ function selectFrame(idx) {
   }
   currentIndex = Math.max(0, Math.min(idx, frames.length - 1));
   const f = frames[currentIndex];
-  selectedBoxId = f.boxes[0]?.id || null;
+  if (preferBoxId != null && f.boxes.some((b) => b.id === preferBoxId)) {
+    selectedBoxId = preferBoxId;
+  } else if (labelBrowseName) {
+    const hit = f.boxes.find((b) => b.label === labelBrowseName);
+    selectedBoxId = hit?.id || f.boxes[0]?.id || null;
+  } else {
+    selectedBoxId = f.boxes[0]?.id || null;
+  }
   selectedVertexIndex = -1;
   historyStack = [];
   // 直角、无阴影：原始像素按比例铺满，不套「卡片倒角」
@@ -1210,12 +1470,40 @@ function selectFrame(idx) {
 }
 
 function renderAll() {
+  if (labelBrowseName) refreshLabelBrowseInstances();
   renderBoxes(); renderObjectsList(); renderLabelsList(); renderThumbs();
+  syncLabelBrowseBar();
   const ds = document.getElementById('page-dataset');
   if (ds && !ds.classList.contains('hidden')) renderDatasetGrid();
 }
-function prevImage() { if (currentIndex > 0) selectFrame(currentIndex - 1); }
-function nextImage() { if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1); }
+function prevImage() {
+  if (labelBrowseName) {
+    for (let i = currentIndex - 1; i >= 0; i--) {
+      if (frameHasLabel(frames[i], labelBrowseName)
+        && (currentFilter === 'all' || frames[i].status === currentFilter)) {
+        selectFrame(i);
+        return;
+      }
+    }
+    showToast('已是第一张该类样本');
+    return;
+  }
+  if (currentIndex > 0) selectFrame(currentIndex - 1);
+}
+function nextImage() {
+  if (labelBrowseName) {
+    for (let i = currentIndex + 1; i < frames.length; i++) {
+      if (frameHasLabel(frames[i], labelBrowseName)
+        && (currentFilter === 'all' || frames[i].status === currentFilter)) {
+        selectFrame(i);
+        return;
+      }
+    }
+    showToast('已是最后一张该类样本');
+    return;
+  }
+  if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1);
+}
 function frameHasAnnotations(f) {
   return !!(f && Array.isArray(f.boxes) && f.boxes.length > 0);
 }

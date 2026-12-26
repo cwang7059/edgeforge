@@ -9,10 +9,16 @@ window.addEventListener('keydown', (e) => {
   else if (k==='m') openAIModal();
   else if (k===' ') { e.preventDefault(); togglePlaySequence(); }
   else if (k==='a') prevImage(); else if (k==='d') nextImage();
+  else if (k==='j') { e.preventDefault(); prevLabelInstance(); }
+  else if (k==='k') { e.preventDefault(); nextLabelInstance(); }
   else if (k==='1') setStatus('pass'); else if (k==='2') setStatus('reject');
   else if (k==='i') setStatus('pending');
   else if (e.key==='Enter' && (currentTool==='polygon'||currentTool==='polyline')) { e.preventDefault(); finishPolyDraft(); }
-  else if (e.key==='Escape') cancelPolyDraft();
+  else if (e.key==='Escape') {
+    if (typeof polyPoints !== 'undefined' && polyPoints.length) cancelPolyDraft();
+    else if (typeof labelBrowseName !== 'undefined' && labelBrowseName) exitLabelBrowse();
+    else cancelPolyDraft();
+  }
   else if (e.key==='Delete'||e.key==='Backspace') deleteSelectedBox();
   else if (e.ctrlKey&&k==='s'){ e.preventDefault(); studioSaveLabels(); }
   else if (e.ctrlKey&&k==='z'){e.preventDefault(); undoAction();} else if (e.key==='?') openShortcutModal();
