@@ -589,6 +589,7 @@ function onStudioImagesImported(payload) {
   frames = mode === 'append' ? frames.concat(added) : added;
   currentIndex = mode === 'append' ? Math.min(currentIndex, frames.length - 1) : 0;
   if (mode !== 'append') currentIndex = 0;
+  if (typeof syncAllBoxColorsFromLabels === 'function') syncAllBoxColorsFromLabels();
   // 先铺好标注页内容，再关进度层，避免「空白闪一下」
   switchPage('annotate', true, { skipRender: true });
   selectFrame(currentIndex);

@@ -496,6 +496,7 @@ function onAIInferResult(info) {
     applied += 1;
   });
   mergeImportedLabels(labelNames, true);
+  if (typeof syncAllBoxColorsFromLabels === 'function') syncAllBoxColorsFromLabels();
   if (frames[currentIndex]?.boxes?.length) {
     selectedBoxId = frames[currentIndex].boxes[frames[currentIndex].boxes.length - 1].id;
   }

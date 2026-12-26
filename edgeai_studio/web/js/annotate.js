@@ -132,8 +132,28 @@ function getPctCoords(e) {
 }
 
 function getLabelColor(name) { return labels.find(l => l.name === name)?.color || '#3b82f6'; }
-function getAnnColor(b) { return b.color || getLabelColor(b.label); }
+/** 标签与颜色强绑定：对象色始终跟标签库走，不单独存一套 */
+function getAnnColor(b) { return getLabelColor(b && b.label); }
 function activeLabelColor() { return getLabelColor(activeLabel); }
+
+function syncBoxesColorForLabel(name, color) {
+  const c = color || getLabelColor(name);
+  frames.forEach((f) => {
+    (f.boxes || []).forEach((b) => {
+      if (b && b.label === name) b.color = c;
+    });
+  });
+}
+
+function syncAllBoxColorsFromLabels() {
+  frames.forEach((f) => {
+    (f.boxes || []).forEach((b) => {
+      if (!b || !b.label) return;
+      ensureLabelInLibrary(b.label, b.color);
+      b.color = getLabelColor(b.label);
+    });
+  });
+}
 
 function _syncActiveColorSwatch(color) {
   const picker = document.getElementById('activeColorPicker');
@@ -144,7 +164,9 @@ function _syncActiveColorSwatch(color) {
 
 function setActiveLabelColor(color) {
   const lbl = labels.find(l => l.name === activeLabel);
-  if (lbl) lbl.color = color;
+  if (!lbl) return;
+  lbl.color = color;
+  syncBoxesColorForLabel(lbl.name, color);
   _syncActiveColorSwatch(color);
   renderAll();
 }
@@ -152,6 +174,7 @@ function setActiveLabelColor(color) {
 function setLabelColor(idx, color) {
   if (!labels[idx]) return;
   labels[idx].color = color;
+  syncBoxesColorForLabel(labels[idx].name, color);
   if (labels[idx].name === activeLabel) _syncActiveColorSwatch(color);
   renderAll();
 }
@@ -545,6 +568,7 @@ function ensureLabelInLibrary(name, color) {
     };
     labels.push(lbl);
   }
+  // 已有标签：不覆盖库内颜色，保证强绑定以标签库为准
   return lbl;
 }
 
@@ -554,7 +578,7 @@ function changeBoxLabel(id, lbl) {
   pushHistory();
   const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
   if (!b) return;
-  ensureLabelInLibrary(name, b.color);
+  ensureLabelInLibrary(name);
   b.label = name;
   b.color = getLabelColor(name);
   b.source = '人工确认';
@@ -575,21 +599,23 @@ async function renameBoxLabel(id) {
 
 async function pickAnnColor(id) {
   const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
-  if (!b) return;
-  const color = await studioPickColor(getAnnColor(b), { title: '对象颜色' });
+  if (!b || !b.label) return;
+  // 改对象色 = 改其标签色，同类全部同步
+  const color = await studioPickColor(getLabelColor(b.label), { title: `标签颜色 · ${b.label}` });
   if (!color) return;
   setAnnColor(id, color);
 }
 
 async function pickLabelColor(idx) {
   if (!labels[idx]) return;
-  const color = await studioPickColor(labels[idx].color, { title: '标签颜色' });
+  const color = await studioPickColor(labels[idx].color, { title: `标签颜色 · ${labels[idx].name}` });
   if (!color) return;
   setLabelColor(idx, color);
 }
 
 async function pickActiveLabelColor() {
-  const color = await studioPickColor(activeLabelColor(), { title: '当前标签颜色' });
+  if (!activeLabel) { showToast('请先选择标签'); return; }
+  const color = await studioPickColor(activeLabelColor(), { title: `标签颜色 · ${activeLabel}` });
   if (!color) return;
   setActiveLabelColor(color);
 }
@@ -640,7 +666,7 @@ function renderObjectsList() {
           </div>
         </div>
         <div class="flex gap-0.5 items-center shrink-0" onclick="event.stopPropagation()">
-          <button type="button" onclick="pickAnnColor(${b.id})" class="w-5 h-5 rounded border border-slate-600 shrink-0" style="background:${getAnnColor(b)}" title="对象颜色"></button>
+          <button type="button" onclick="pickAnnColor(${b.id})" class="w-5 h-5 rounded border border-slate-600 shrink-0" style="background:${getAnnColor(b)}" title="改标签颜色（同类共用）"></button>
           <button type="button" onclick="renameBoxLabel(${b.id})" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-blue-300 hover:bg-slate-700/50" title="改名称">✎</button>
           <button type="button" onclick="toggleBoxVis(${b.id})" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-700/50" title="显隐">${b.visible === false ? '🚫' : '👁'}</button>
           <button type="button" onclick="removeBox(${b.id})" class="px-1.5 py-0.5 rounded text-rose-400 hover:bg-rose-500/10" title="删除">✕</button>
@@ -656,10 +682,14 @@ function renderObjectsList() {
 }
 
 function setAnnColor(id, color) {
-  const b = frames[currentIndex].boxes.find(x => x.id === id);
-  if (!b) return;
+  const b = frames[currentIndex]?.boxes?.find((x) => x.id === id);
+  if (!b || !b.label) return;
   pushHistory();
-  b.color = color;
+  ensureLabelInLibrary(b.label, color);
+  const lbl = labels.find((l) => l.name === b.label);
+  if (lbl) lbl.color = color;
+  syncBoxesColorForLabel(b.label, color);
+  if (b.label === activeLabel) _syncActiveColorSwatch(color);
   renderAll();
 }
 
@@ -732,7 +762,7 @@ function renderLabelsList() {
     return `
     <div onclick="activeLabel=labels[${idx}].name; renderLabelsList();" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${activeLabel===l.name ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 bg-[#0B0F17]'}">
       <div class="flex items-center gap-2 min-w-0 flex-1">
-        <button type="button" onclick="event.stopPropagation(); pickLabelColor(${idx})" class="w-6 h-6 rounded border border-slate-600 shrink-0" style="background:${l.color}" title="标签颜色"></button>
+        <button type="button" onclick="event.stopPropagation(); pickLabelColor(${idx})" class="w-6 h-6 rounded border border-slate-600 shrink-0" style="background:${l.color}" title="标签颜色（同类框共用）"></button>
         <span class="font-medium truncate" title="${nameHtml}">${nameHtml}</span>
         <span class="text-[10px] text-slate-500 font-mono shrink-0">${n}</span>
       </div>
