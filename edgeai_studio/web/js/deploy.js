@@ -197,19 +197,20 @@ function _artifactBaseName(p) {
 }
 
 function getDeployPackageMeta() {
-  if (!trainLastArtifact || (!trainLastArtifact.best_pt && !trainLastArtifact.onnx && !trainLastArtifact.save_dir)) {
+  if (!trainLastArtifact || (!trainLastArtifact.best_pt && !trainLastArtifact.onnx && !trainLastArtifact.rknn && !trainLastArtifact.save_dir)) {
     return null;
   }
   const run = trainLastArtifact.run_name || trainLastArtifact.display_name || 'train';
   const best = trainLastArtifact.best_pt || '';
   const onnx = trainLastArtifact.onnx || '';
-  // 一期：绑定训练产物；.rknn 转换未接入前用 pt/onnx 文件名展示
-  const packageName = _artifactBaseName(onnx) || _artifactBaseName(best) || run;
+  const rknn = trainLastArtifact.rknn || '';
+  const packageName = _artifactBaseName(rknn) || _artifactBaseName(onnx) || _artifactBaseName(best) || run;
   return {
     run,
     packageName,
     best_pt: best,
     onnx,
+    rknn,
     save_dir: trainLastArtifact.save_dir || ''
   };
 }
@@ -240,6 +241,7 @@ function syncDeployArtifactUI() {
   const pathBits = [];
   if (meta.best_pt) pathBits.push(meta.best_pt);
   if (meta.onnx) pathBits.push(meta.onnx);
+  if (meta.rknn) pathBits.push(meta.rknn);
   detail.textContent = pathBits.length
     ? pathBits.join('  ·  ')
     : (meta.save_dir || '已绑定训练产物');
@@ -254,8 +256,8 @@ function syncDeployArtifactUI() {
     chips.innerHTML = [
       chip('PT', !!meta.best_pt),
       chip('ONNX', !!meta.onnx),
+      chip('RKNN', !!meta.rknn),
       chip('SSH/SFTP', true),
-      chip('RKNN 待接入', false),
       meta.run ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800/80 text-slate-400 border border-slate-700 font-mono">${meta.run}</span>` : ''
     ].join('');
     chips.classList.remove('hidden');
@@ -268,11 +270,77 @@ function getDeployPayload() {
   const files = [];
   if (meta.best_pt) files.push(meta.best_pt);
   if (meta.onnx) files.push(meta.onnx);
+  if (meta.rknn) files.push(meta.rknn);
   return {
     devices: devices.filter(d => d.selected && d.host),
     files,
     package_name: meta.packageName || ''
   };
+}
+
+function getRknnConvertPayload() {
+  const meta = getDeployPackageMeta() || {};
+  const platform = document.getElementById('rknnPlatformSelect')?.value || 'rk3588';
+  return {
+    onnx: meta.onnx || '',
+    best_pt: meta.best_pt || '',
+    target_platform: platform,
+    imgsz: 640,
+  };
+}
+
+function startRknnConvert() {
+  const meta = getDeployPackageMeta();
+  if (!meta || (!meta.onnx && !meta.best_pt)) {
+    showToast('请先完成训练并绑定 best.pt / ONNX');
+    return;
+  }
+  if (location.protocol !== 'file:') {
+    showToast('请在桌面壳中执行 RKNN 转换');
+    return;
+  }
+  const btn = document.getElementById('rknnConvertBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '转换中…';
+  }
+  appendEdgeLog('<span class="text-blue-400">[RKNN]</span> 开始转换…');
+  studioBridge('studio://rknn-convert');
+}
+
+function onRknnConvertProgress(info) {
+  const msg = (info && info.message) || '转换中…';
+  const pct = Number(info && info.percent);
+  appendEdgeLog(`<span class="text-blue-400">[RKNN]</span> ${msg}${Number.isFinite(pct) && pct >= 0 ? ` · ${Math.round(pct)}%` : ''}`);
+}
+
+function onRknnConvertResult(info) {
+  const btn = document.getElementById('rknnConvertBtn');
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '转换为 RKNN';
+  }
+  if (!info) return;
+  appendEdgeLog(
+    info.ok
+      ? `<span class="text-emerald-400">[RKNN]</span> ${info.message || '完成'}`
+      : `<span class="text-amber-400">[RKNN]</span> ${info.message || '未完成'}`
+  );
+  showToast(info.message || (info.ok ? 'RKNN 完成' : 'RKNN 未完成'));
+  if (typeof trainLastArtifact === 'object' && trainLastArtifact) {
+    if (info.onnx) trainLastArtifact.onnx = info.onnx;
+    if (info.rknn) trainLastArtifact.rknn = info.rknn;
+  }
+  syncDeployArtifactUI();
+}
+
+function onRknnProbeResult(info) {
+  if (!info) return;
+  appendEdgeLog(
+    info.available
+      ? `<span class="text-emerald-400">[RKNN]</span> ${info.message || '工具链可用'}`
+      : `<span class="text-amber-400">[RKNN]</span> ${info.message || '未安装 toolkit2'}`
+  );
 }
 
 function _setDeployBusy(busy) {

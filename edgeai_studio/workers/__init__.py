@@ -7,6 +7,7 @@ from edgeai_studio.workers.tasks import (
     ExportYoloWorker,
     FixTrainEnvWorker,
     ImportPayloadWorker,
+    RknnConvertWorker,
     SaveLabelsWorker,
     VideoExtractWorker,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "ExportCocoWorker",
     "FixTrainEnvWorker",
     "DeploySshWorker",
+    "RknnConvertWorker",
     "ImportPayloadWorker",
     "VideoExtractWorker",
 ]

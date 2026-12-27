@@ -334,12 +334,38 @@ STUDIO_COMMANDS: tuple[CommandSpec, ...] = (
         js_progress="onDeployProgress",
         js_ok="onDeployResult",
     ),
+    CommandSpec(
+        "rknn-probe",
+        "探测本机是否安装 rknn-toolkit2",
+        "deploy",
+        js_ok="onRknnProbeResult",
+    ),
+    CommandSpec(
+        "rknn-convert",
+        "PT/ONNX 转为 RKNN",
+        "deploy",
+        js_getter="getRknnConvertPayload",
+        js_progress="onRknnConvertProgress",
+        js_ok="onRknnConvertResult",
+    ),
     # ai
     CommandSpec(
         "ai-models",
         "列出 AI 预标模型",
         "ai",
         js_ok="onAIModelsListed",
+    ),
+    CommandSpec(
+        "ai-cache-list",
+        "列出 AI 预标已缓存权重",
+        "ai",
+        js_ok="onAiCacheListed",
+    ),
+    CommandSpec(
+        "ai-cache-delete",
+        "删除 AI 预标缓存目录",
+        "ai",
+        js_ok="onAiCacheDeleted",
     ),
     CommandSpec(
         "ai-set-model-hub",

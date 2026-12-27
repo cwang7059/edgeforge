@@ -9,6 +9,8 @@ let _aiLastMessage = '';
 let _aiLastPhase = '';
 let _aiIndeterminate = false;
 let _aiDownloadPct = null; // 有真实下载进度时不为 null
+let _aiModelsLoaded = false;
+let _aiModelsSig = '';
 
 function _setTextStable(el, text, { title } = {}) {
   if (!el || text == null) return;
@@ -40,8 +42,15 @@ function onAIModelsListed(info) {
   if (info && info.model_hub) _syncAIModelHubSelect(info.model_hub);
   const models = (info && info.models) || [];
   if (!info || !info.ok || !models.length) {
+    _aiModelsLoaded = false;
+    _aiModelsSig = '';
     sel.innerHTML = `<option value="">${(info && info.message) || '暂无可用检测模型'}</option>`;
     if (st) st.textContent = (info && info.message) || '模型列表为空';
+    return;
+  }
+  const sig = models.map(m => `${m.config_file}|${m.display_name}|${m.custom ? 1 : 0}`).join('\n');
+  if (_aiModelsLoaded && sig === _aiModelsSig) {
+    if (st) st.textContent = info.message || `已加载 ${models.length} 个模型`;
     return;
   }
   const prev = sel.value;
@@ -49,6 +58,8 @@ function onAIModelsListed(info) {
     `<option value="${String(m.config_file).replace(/"/g, '&quot;')}">${m.display_name}${m.custom ? '（自定义）' : ''}</option>`
   ).join('');
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  _aiModelsLoaded = true;
+  _aiModelsSig = sig;
   if (st) st.textContent = info.message || `已加载 ${models.length} 个模型`;
 }
 
@@ -66,6 +77,57 @@ function onAIModelHubChanged(info) {
   if (!info) return;
   if (info.model_hub) _syncAIModelHubSelect(info.model_hub);
   if (info.message) showToast(info.message);
+}
+
+function requestAiCacheList() {
+  const el = document.getElementById('aiCacheList');
+  if (el) {
+    el.classList.remove('hidden');
+    el.innerHTML = '<div class="text-[11px] text-slate-500 px-1 py-1">加载中…</div>';
+  }
+  if (location.protocol !== 'file:') {
+    if (el) el.innerHTML = '<div class="text-[11px] text-amber-300 px-1 py-1">请在桌面壳中查看缓存</div>';
+    return;
+  }
+  studioBridge('studio://ai-cache-list');
+}
+
+function onAiCacheListed(info) {
+  const el = document.getElementById('aiCacheList');
+  if (!el) return;
+  el.classList.remove('hidden');
+  const list = (info && info.ok && Array.isArray(info.models)) ? info.models : [];
+  if (!info || !info.ok) {
+    el.innerHTML = `<div class="text-[11px] text-rose-400 px-1 py-1">${(info && info.message) || '加载失败'}</div>`;
+    return;
+  }
+  if (!list.length) {
+    el.innerHTML = `<div class="text-[11px] text-slate-500 px-1 py-1">${(info && info.message) || '暂无缓存'} · ${(info && info.root) || ''}</div>`;
+    return;
+  }
+  el.innerHTML = list.map((m) => {
+    const enc = encodeURIComponent(m.path || '');
+    return `<div class="flex items-center gap-2 px-1.5 py-1 rounded bg-[#0B0F17] border border-slate-800 text-[11px]">
+      <div class="min-w-0 flex-1">
+        <div class="font-mono truncate text-slate-200">${String(m.name || '').replace(/</g, '&lt;')}</div>
+        <div class="text-[10px] text-slate-500">${m.size_label || ''}</div>
+      </div>
+      <button type="button" class="text-slate-400 hover:text-white" onclick="studioBridge('studio://open-path?path=' + '${enc}')">打开</button>
+      <button type="button" class="text-rose-400" data-path="${enc}" data-name="${String(m.name || '').replace(/"/g, '')}" onclick="deleteAiCacheItem(decodeURIComponent(this.dataset.path), this.dataset.name)">删除</button>
+    </div>`;
+  }).join('') + `<div class="text-[10px] text-slate-600 px-1 pt-1 truncate" title="${(info.root || '').replace(/"/g, '')}">${info.root || ''}</div>`;
+}
+
+async function deleteAiCacheItem(path, name) {
+  const ok = await studioConfirm(`删除预标缓存「${name || path}」？下次推理会重新下载。`, {
+    title: '删除 AI 缓存', okText: '删除', cancelText: '取消', danger: true,
+  });
+  if (!ok) return;
+  studioBridge(`studio://ai-cache-delete?path=${encodeURIComponent(path)}`);
+}
+
+function onAiCacheDeleted(info) {
+  showToast((info && info.message) || (info && info.ok ? '已删除' : '删除失败'));
 }
 
 function _aiConflictMode() {

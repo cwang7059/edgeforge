@@ -7,27 +7,85 @@ from typing import TYPE_CHECKING
 from PyQt6 import QtCore
 from PyQt6.QtCore import QUrl
 
-from edgeai_studio.auto_label_bridge import AutoLabelWorker, run_list_models_safe
+from urllib.parse import unquote
+
+from edgeai_studio.ai_model_cache import delete_ai_model_cache, list_ai_model_cache
+from edgeai_studio.auto_label_bridge import (
+    AutoLabelWorker,
+    get_cached_oneshot_models,
+    run_list_models_safe,
+)
 from edgeai_studio.bridge import fetch_json, wire_worker
 from edgeai_studio.studio_prefs import get_model_hub, set_model_hub
+from edgeai_studio.workers.base import StudioWorker
 
 if TYPE_CHECKING:
     from edgeai_studio.window import StudioMainWindow
+
+
+class _ListAiModelsWorker(StudioWorker):
+    """Scan AnyLabeling YAML configs off the Qt UI thread."""
+
+    def __init__(self, *, refresh: bool = False, parent=None):
+        super().__init__(parent)
+        self._refresh = bool(refresh)
+
+    def execute(self) -> dict:
+        return run_list_models_safe(refresh=self._refresh)
 
 
 class AiController:
     def __init__(self, host: "StudioMainWindow"):
         self.host = host
         self._ai_worker: AutoLabelWorker | None = None
+        self._list_worker: _ListAiModelsWorker | None = None
         self._ai_conflict = "replace"
 
-    def push_models(self):
-        """Push AnyLabeling one-shot detection models into the HTML select."""
-        payload = run_list_models_safe()
-        if isinstance(payload, dict):
-            payload = dict(payload)
-            payload["model_hub"] = get_model_hub()
-        self.host._call_js("onAIModelsListed", payload)
+    def _emit_models_payload(self, payload: dict) -> None:
+        out = dict(payload or {})
+        out["model_hub"] = get_model_hub()
+        self.host._call_js("onAIModelsListed", out)
+
+    def push_models(self, *, refresh: bool = False):
+        """Push AnyLabeling one-shot detection models without blocking UI."""
+        if not refresh:
+            cached = get_cached_oneshot_models()
+            if cached is not None:
+                self._emit_models_payload(
+                    {
+                        "ok": True,
+                        "models": cached,
+                        "message": f"共 {len(cached)} 个可用检测模型",
+                    }
+                )
+                return
+        if self._list_worker is not None and self._list_worker.isRunning():
+            return
+        worker = _ListAiModelsWorker(refresh=refresh, parent=self.host)
+        self._list_worker = wire_worker(
+            worker,
+            on_ok=self._emit_models_payload,
+            on_failed=lambda msg: self._emit_models_payload(
+                {
+                    "ok": False,
+                    "models": [],
+                    "message": f"加载模型列表失败：{msg}",
+                }
+            ),
+            on_finished=lambda: setattr(self, "_list_worker", None),
+        )
+
+    def list_cache(self) -> None:
+        self.host._call_js("onAiCacheListed", list_ai_model_cache())
+
+    def delete_cache(self, url: QUrl | None = None) -> None:
+        path = ""
+        if url is not None:
+            path = unquote((QtCore.QUrlQuery(url).queryItemValue("path") or "").strip())
+        result = delete_ai_model_cache(path)
+        self.host._call_js("onAiCacheDeleted", result)
+        if result.get("ok"):
+            self.list_cache()
 
     def set_model_hub_from_url(self, url: QUrl | None):
         hub = ""

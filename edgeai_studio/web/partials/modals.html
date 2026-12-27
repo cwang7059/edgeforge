@@ -216,7 +216,7 @@
   </div>
 
   <!-- AI 预标注配置弹窗（仅选模型/参数；推理中可关闭，不挡主界面） -->
-  <div id="aiModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="if(event.target===this)closeModal('aiModal')">
+  <div id="aiModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4" onclick="if(event.target===this)closeModal('aiModal')">
     <div class="theme-panel w-full max-w-md bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl p-5 space-y-3" onclick="event.stopPropagation()">
       <div class="flex justify-between font-semibold text-sm"><span>⚡ AI 智能预标注</span><button type="button" onclick="closeModal('aiModal')">✕</button></div>
       <div class="theme-subpanel bg-[#0B0F17] border border-slate-800 rounded-xl p-3 text-[11px] text-slate-400 leading-relaxed">
@@ -234,7 +234,11 @@
           <option value="modelscope" selected>魔搭 ModelScope（国内推荐）</option>
           <option value="github">GitHub Releases</option>
         </select>
-        <div class="text-[10px] text-slate-500 mt-1">已缓存的权重不会重下；换源仅影响未下载的模型</div>
+        <div class="text-[10px] text-slate-500 mt-1 flex items-center justify-between gap-2">
+          <span>已缓存的权重不会重下；换源仅影响未下载的模型</span>
+          <button type="button" onclick="requestAiCacheList()" class="shrink-0 text-violet-300 hover:text-violet-200">查看缓存</button>
+        </div>
+        <div id="aiCacheList" class="hidden mt-2 max-h-28 overflow-y-auto space-y-1"></div>
       </div>
       <div>
         <label class="text-slate-400 flex items-center justify-between mb-1.5">

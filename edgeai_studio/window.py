@@ -193,9 +193,13 @@ class StudioMainWindow(QtWidgets.QMainWindow):
             "devices-save": lambda _url: self.deploy_ctl.save_devices_from_ui(),
             "device-probe": lambda _url: self.deploy_ctl.probe_device_from_ui(),
             "deploy-start": lambda _url: self.deploy_ctl.start_deploy(),
+            "rknn-probe": lambda _url: self.deploy_ctl.probe_rknn(),
+            "rknn-convert": lambda _url: self.deploy_ctl.start_rknn_convert(),
             "ai-models": lambda _url: self.ai_ctl.push_models(),
             "ai-set-model-hub": lambda url: self.ai_ctl.set_model_hub_from_url(url),
             "ai-run": lambda _url: self.ai_ctl.start_infer(),
+            "ai-cache-list": lambda _url: self.ai_ctl.list_cache(),
+            "ai-cache-delete": lambda url: self.ai_ctl.delete_cache(url),
         }
 
     def show_section(self, section: str):

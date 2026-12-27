@@ -11,7 +11,8 @@ from edgeai_studio.deploy_ssh import (
     save_devices,
 )
 from edgeai_studio.history_db import append_event
-from edgeai_studio.workers import DeploySshWorker
+from edgeai_studio.rknn_convert import probe_rknn_toolkit
+from edgeai_studio.workers import DeploySshWorker, RknnConvertWorker
 
 if TYPE_CHECKING:
     from edgeai_studio.window import StudioMainWindow
@@ -21,6 +22,7 @@ class DeployController:
     def __init__(self, host: "StudioMainWindow"):
         self.host = host
         self._deploy_worker: DeploySshWorker | None = None
+        self._rknn_worker: RknnConvertWorker | None = None
 
     def push_devices(self):
         devices = [d.to_public_dict() for d in load_devices()]
@@ -212,3 +214,80 @@ class DeployController:
 
     def _on_deploy_thread_finished(self):
         self._deploy_worker = None
+
+    def probe_rknn(self) -> None:
+        self.host._call_js("onRknnProbeResult", probe_rknn_toolkit())
+
+    def start_rknn_convert(self) -> None:
+        if self._rknn_worker is not None and self._rknn_worker.isRunning():
+            self.host._call_js(
+                "onRknnConvertProgress",
+                {"message": "正在转换 RKNN，请稍候…", "percent": -1},
+            )
+            return
+        fetch_json(
+            self.host.view.page(),
+            "getRknnConvertPayload",
+            self._on_rknn_payload,
+            on_error=lambda msg: self.host._call_js(
+                "onRknnConvertResult", {"ok": False, "message": msg}
+            ),
+        )
+
+    def _on_rknn_payload(self, payload) -> None:
+        if not isinstance(payload, dict):
+            self.host._call_js(
+                "onRknnConvertResult",
+                {"ok": False, "message": "缺少转换参数"},
+            )
+            return
+        onnx = str(payload.get("onnx") or "").strip()
+        pt = str(payload.get("best_pt") or payload.get("pt") or "").strip()
+        platform = str(payload.get("target_platform") or "rk3588").strip() or "rk3588"
+        try:
+            imgsz = int(payload.get("imgsz") or 640)
+        except (TypeError, ValueError):
+            imgsz = 640
+        if not onnx and not pt:
+            self.host._call_js(
+                "onRknnConvertResult",
+                {"ok": False, "message": "请先绑定训练产物（best.pt / ONNX）"},
+            )
+            return
+        worker = RknnConvertWorker(
+            onnx_path=onnx,
+            pt_path=pt,
+            target_platform=platform,
+            imgsz=imgsz,
+            parent=self.host,
+        )
+        self._rknn_worker = wire_worker(
+            worker,
+            on_progress=lambda info: self.host._call_js(
+                "onRknnConvertProgress", info or {}
+            ),
+            on_ok=self._on_rknn_ok,
+            on_failed=lambda msg: self.host._call_js(
+                "onRknnConvertResult",
+                {"ok": False, "message": f"转换失败：{msg}"},
+            ),
+            on_finished=lambda: setattr(self, "_rknn_worker", None),
+        )
+
+    def _on_rknn_ok(self, result: dict) -> None:
+        info = result or {}
+        ok = bool(info.get("ok"))
+        append_event(
+            kind="deploy",
+            title="RKNN 转换" if ok else "RKNN 转换未完成",
+            summary=str(info.get("message") or ""),
+            status="ok" if ok else "fail",
+            detail={
+                "onnx": info.get("onnx") or "",
+                "rknn": info.get("rknn") or "",
+                "target_platform": info.get("target_platform") or "",
+                "available": info.get("available"),
+            },
+            path=str(info.get("rknn") or info.get("onnx") or ""),
+        )
+        self.host._call_js("onRknnConvertResult", info)

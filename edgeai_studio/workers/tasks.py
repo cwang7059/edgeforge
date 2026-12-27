@@ -13,6 +13,7 @@ from edgeai_studio.train_env_bootstrap import BootstrapCancelled, run_bootstrap
 from edgeai_studio.video_frames import default_export_dir, extract_frames
 from edgeai_studio.workers.base import StudioWorker
 from edgeai_studio.coco_export import export_frames_coco
+from edgeai_studio.rknn_convert import convert_to_rknn
 from edgeai_studio.yolo_export import export_frames_yolo
 
 _DEFAULT_IMAGE_EXTS = (
@@ -104,6 +105,37 @@ class DeploySshWorker(StudioWorker):
             on_progress=_cb,
         )
         return result.to_js_dict()
+
+
+class RknnConvertWorker(StudioWorker):
+    """PT/ONNX → RKNN off the UI thread."""
+
+    def __init__(
+        self,
+        *,
+        onnx_path: str = "",
+        pt_path: str = "",
+        target_platform: str = "rk3588",
+        imgsz: int = 640,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._onnx_path = onnx_path
+        self._pt_path = pt_path
+        self._target_platform = target_platform
+        self._imgsz = imgsz
+
+    def execute(self) -> dict:
+        def _cb(message: str, percent: int) -> None:
+            self.progress.emit({"message": message, "percent": percent})
+
+        return convert_to_rknn(
+            onnx_path=self._onnx_path,
+            pt_path=self._pt_path,
+            target_platform=self._target_platform,
+            imgsz=self._imgsz,
+            on_progress=_cb,
+        )
 
 
 class ImportPayloadWorker(StudioWorker):

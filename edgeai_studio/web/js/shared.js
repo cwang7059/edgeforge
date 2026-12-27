@@ -218,6 +218,7 @@ function openAIModal() {
     }
     return;
   }
+  if (typeof _aiModelsLoaded !== 'undefined' && _aiModelsLoaded) return;
   if (st) st.textContent = '正在拉取 AnyLabeling 模型列表…';
   studioBridge('studio://ai-models');
 }

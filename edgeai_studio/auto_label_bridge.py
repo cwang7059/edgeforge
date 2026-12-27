@@ -50,17 +50,31 @@ _SKIP_SUBSTR = (
 )
 
 
+_READY_LOCK = threading.Lock()
+_ANYLABELING_READY = False
+_MODELS_LOCK = threading.Lock()
+_MODELS_CACHE: list[dict[str, Any]] | None = None
+
+
 def ensure_anylabeling_ready() -> None:
     """Initialize AnyLabeling config + Qt resources (safe to call repeatedly)."""
-    from anylabeling import config as anylabeling_config
-    from anylabeling.config import get_config, get_work_directory
-    from anylabeling.resources import resources as _resources  # noqa: F401
+    global _ANYLABELING_READY
     from edgeai_studio.studio_prefs import apply_model_hub
 
     apply_model_hub()
-    config_path = os.path.join(get_work_directory(), ".xanylabelingrc")
-    anylabeling_config.current_config_file = config_path
-    get_config(config_path)
+    if _ANYLABELING_READY:
+        return
+    with _READY_LOCK:
+        if _ANYLABELING_READY:
+            return
+        from anylabeling import config as anylabeling_config
+        from anylabeling.config import get_config, get_work_directory
+        from anylabeling.resources import resources as _resources  # noqa: F401
+
+        config_path = os.path.join(get_work_directory(), ".xanylabelingrc")
+        anylabeling_config.current_config_file = config_path
+        get_config(config_path)
+        _ANYLABELING_READY = True
 
 
 def _is_oneshot_det(model_type: str, *, custom: bool = False) -> bool:
@@ -78,8 +92,13 @@ def _is_oneshot_det(model_type: str, *, custom: bool = False) -> bool:
     return base in _ONESHOT_TYPES and "seg" not in t and "obb" not in t
 
 
-def list_oneshot_models() -> list[dict[str, Any]]:
+def list_oneshot_models(*, refresh: bool = False) -> list[dict[str, Any]]:
     """Return detection models suitable for Studio one-click prelabel."""
+    global _MODELS_CACHE
+    if not refresh:
+        with _MODELS_LOCK:
+            if _MODELS_CACHE is not None:
+                return list(_MODELS_CACHE)
     ensure_anylabeling_ready()
     from anylabeling.services.auto_labeling.model_manager import ModelManager
 
@@ -116,7 +135,15 @@ def list_oneshot_models() -> list[dict[str, Any]]:
         return (1 if not item.get("custom") else 0, 50, item.get("display_name") or "")
 
     out.sort(key=_key)
+    with _MODELS_LOCK:
+        _MODELS_CACHE = list(out)
     return out
+
+
+def get_cached_oneshot_models() -> list[dict[str, Any]] | None:
+    """Return cached model list without blocking on YAML scanning."""
+    with _MODELS_LOCK:
+        return list(_MODELS_CACHE) if _MODELS_CACHE is not None else None
 
 
 def _shapes_to_studio(
@@ -489,10 +516,10 @@ def _fmt_bytes(n: int) -> str:
     return f"{n:.1f}GB"
 
 
-def run_list_models_safe() -> dict[str, Any]:
+def run_list_models_safe(*, refresh: bool = False) -> dict[str, Any]:
     """List models; never raise to the UI layer."""
     try:
-        models = list_oneshot_models()
+        models = list_oneshot_models(refresh=refresh)
         return {
             "ok": True,
             "models": models,
