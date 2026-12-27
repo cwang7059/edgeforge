@@ -1073,7 +1073,85 @@ function syncLabelBrowseBar() {
   }
 }
 
-function enterLabelBrowse(name) {
+function frameMatchesCurrentFilter(f) {
+  if (currentFilter === 'all') return true;
+  if (currentFilter === 'unlabeled') return !frameHasAnnotations(f);
+  return (f?.status || 'pending') === currentFilter;
+}
+
+function syncFilmFilterButtons() {
+  ['all', 'unlabeled', 'pending', 'pass', 'reject'].forEach((k) => {
+    const el = document.getElementById(`flt-${k}`);
+    if (el) el.className = k === currentFilter ? 'py-1 rounded bg-slate-700 text-white' : 'py-1 rounded text-slate-400';
+  });
+}
+
+function syncLabelFilterQuickBtns() {
+  const allBtn = document.getElementById('labelFilterAllBtn');
+  const unBtn = document.getElementById('labelFilterUnlabeledBtn');
+  const total = frames.length;
+  const nUn = frames.filter((f) => !frameHasAnnotations(f)).length;
+  const isAll = !labelBrowseName && currentFilter === 'all';
+  const isUn = !labelBrowseName && currentFilter === 'unlabeled';
+  if (allBtn) {
+    allBtn.textContent = `全部素材 (${total})`;
+    allBtn.className = isAll
+      ? 'flex-1 px-2 py-1 rounded-md border border-blue-500/50 bg-blue-500/15 text-blue-200 font-medium text-left truncate'
+      : 'flex-1 px-2 py-1 rounded-md border border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-white hover:border-slate-500 text-left truncate';
+  }
+  if (unBtn) {
+    unBtn.textContent = `未标注 (${nUn})`;
+    unBtn.className = isUn
+      ? 'shrink-0 px-2 py-1 rounded-md border border-amber-500/50 bg-amber-500/15 text-amber-200 font-medium'
+      : 'shrink-0 px-2 py-1 rounded-md border border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-white hover:border-slate-500';
+  }
+}
+
+function showAllLabelFrames() {
+  labelBrowseName = null;
+  labelBrowseInst = [];
+  labelBrowseIdx = -1;
+  currentFilter = 'all';
+  syncFilmFilterButtons();
+  renderAll();
+}
+
+function showUnlabeledFrames() {
+  labelBrowseName = null;
+  labelBrowseInst = [];
+  labelBrowseIdx = -1;
+  currentFilter = 'unlabeled';
+  syncFilmFilterButtons();
+  const idx = frames.findIndex((f) => !frameHasAnnotations(f));
+  if (idx >= 0) selectFrame(idx);
+  else {
+    renderAll();
+    showToast('暂无未标注（0框）素材');
+  }
+}
+
+function onLabelRowClick(name) {
+  const n = String(name || '').trim();
+  if (!n) return;
+  activeLabel = n;
+  // 再点当前正在筛选的标签 → 取消筛选，显示全部素材（保留当前画框标签）
+  if (labelBrowseName === n) {
+    exitLabelBrowse();
+    return;
+  }
+  const inst = collectLabelInstances(n);
+  if (!inst.length) {
+    labelBrowseName = null;
+    labelBrowseInst = [];
+    labelBrowseIdx = -1;
+    renderAll();
+    showToast(`已选用「${n}」（暂无已标实例）`);
+    return;
+  }
+  enterLabelBrowse(n, { switchToObjects: false });
+}
+
+function enterLabelBrowse(name, { switchToObjects = false } = {}) {
   const n = String(name || '').trim();
   if (!n) return;
   const inst = collectLabelInstances(n);
@@ -1081,13 +1159,17 @@ function enterLabelBrowse(name) {
     showToast(`「${n}」暂无标注实例`);
     return;
   }
+  if (currentFilter === 'unlabeled') {
+    currentFilter = 'all';
+    syncFilmFilterButtons();
+  }
   labelBrowseName = n;
   activeLabel = n;
   labelBrowseInst = inst;
   const onSel = inst.findIndex((x) => x.fi === currentIndex && x.id === selectedBoxId);
   const onFrame = inst.findIndex((x) => x.fi === currentIndex);
   labelBrowseIdx = onSel >= 0 ? onSel : (onFrame >= 0 ? onFrame : 0);
-  if (typeof switchRightTab === 'function') switchRightTab('objects');
+  if (switchToObjects && typeof switchRightTab === 'function') switchRightTab('objects');
   jumpToLabelBrowseIndex(labelBrowseIdx, { toast: true });
 }
 
@@ -1165,6 +1247,7 @@ function toggleLabelSelect(name, checked) {
   if (checked) selectedLabelNames.add(name);
   else selectedLabelNames.delete(name);
   syncLabelBatchBar();
+  syncLabelFilterQuickBtns();
 }
 
 function selectAllLabels() {
@@ -1209,6 +1292,7 @@ function renderLabelsList() {
     document.getElementById('labelsList').innerHTML =
       `<div class="text-center py-6 text-slate-500">暂无标签，请在下方添加或批量添加</div>`;
     syncLabelBatchBar();
+    syncLabelFilterQuickBtns();
     return;
   }
   if (!activeLabel || !labels.some(l => l.name === activeLabel)) activeLabel = labels[0].name;
@@ -1228,10 +1312,10 @@ function renderLabelsList() {
         ? 'border-blue-500 bg-blue-500/10'
         : 'border-slate-800 bg-[#0B0F17]';
     const countBtn = n
-      ? `<button type="button" onclick="event.stopPropagation(); enterLabelBrowse(labels[${idx}].name)" class="text-[10px] font-mono shrink-0 px-1.5 py-0.5 rounded ${browsing ? 'bg-amber-500/30 text-amber-100' : 'bg-slate-800 text-blue-300 hover:bg-blue-500/20'}" title="查看该类全部 ${n} 处实例">${n}</button>`
+      ? `<button type="button" onclick="event.stopPropagation(); enterLabelBrowse(labels[${idx}].name, { switchToObjects: false })" class="text-[10px] font-mono shrink-0 px-1.5 py-0.5 rounded ${browsing ? 'bg-amber-500/30 text-amber-100' : 'bg-slate-800 text-blue-300 hover:bg-blue-500/20'}" title="筛选该类全部 ${n} 处实例">${n}</button>`
       : `<span class="text-[10px] text-slate-600 font-mono shrink-0 px-1" title="暂无实例">0</span>`;
     return `
-    <div onclick="activeLabel=labels[${idx}].name; renderLabelsList();" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${rowBorder}">
+    <div onclick="onLabelRowClick(labels[${idx}].name)" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${rowBorder}" title="点击筛选该类素材，再点取消">
       <div class="flex items-center gap-2 min-w-0 flex-1">
         <input type="checkbox" ${checked} onclick="event.stopPropagation(); toggleLabelSelect(labels[${idx}].name, this.checked)" class="shrink-0 rounded border-slate-600 bg-[#0B0F17] text-blue-500 focus:ring-0 focus:ring-offset-0" title="勾选以批量操作">
         <button type="button" onclick="event.stopPropagation(); pickLabelColor(${idx})" class="w-6 h-6 rounded border border-slate-600 shrink-0" style="background:${l.color}" title="标签颜色（同类框共用）"></button>
@@ -1246,6 +1330,7 @@ function renderLabelsList() {
     </div>`;
   }).join('');
   syncLabelBatchBar();
+  syncLabelFilterQuickBtns();
 }
 
 function ensureCanAnnotate() {
@@ -1452,7 +1537,7 @@ function generateVLMText() {
 
 function renderThumbs() {
   const filtered = frames.filter((f) => {
-    if (currentFilter !== 'all' && f.status !== currentFilter) return false;
+    if (!frameMatchesCurrentFilter(f)) return false;
     if (labelBrowseName && !frameHasLabel(f, labelBrowseName)) return false;
     return true;
   });
@@ -1572,29 +1657,29 @@ function renderAll() {
   if (typeof scheduleSessionSave === 'function') scheduleSessionSave();
 }
 function prevImage() {
-  if (labelBrowseName) {
+  if (labelBrowseName || currentFilter !== 'all') {
     for (let i = currentIndex - 1; i >= 0; i--) {
-      if (frameHasLabel(frames[i], labelBrowseName)
-        && (currentFilter === 'all' || frames[i].status === currentFilter)) {
+      if ((!labelBrowseName || frameHasLabel(frames[i], labelBrowseName))
+        && frameMatchesCurrentFilter(frames[i])) {
         selectFrame(i);
         return;
       }
     }
-    showToast('已是第一张该类样本');
+    showToast(labelBrowseName ? '已是第一张该类样本' : '已是第一张符合筛选的样本');
     return;
   }
   if (currentIndex > 0) selectFrame(currentIndex - 1);
 }
 function nextImage() {
-  if (labelBrowseName) {
+  if (labelBrowseName || currentFilter !== 'all') {
     for (let i = currentIndex + 1; i < frames.length; i++) {
-      if (frameHasLabel(frames[i], labelBrowseName)
-        && (currentFilter === 'all' || frames[i].status === currentFilter)) {
+      if ((!labelBrowseName || frameHasLabel(frames[i], labelBrowseName))
+        && frameMatchesCurrentFilter(frames[i])) {
         selectFrame(i);
         return;
       }
     }
-    showToast('已是最后一张该类样本');
+    showToast(labelBrowseName ? '已是最后一张该类样本' : '已是最后一张符合筛选的样本');
     return;
   }
   if (currentIndex < frames.length - 1) selectFrame(currentIndex + 1);
@@ -1652,10 +1737,7 @@ function setStatus(s) {
   // 若当前筛选会把本帧滤掉，切回「全部」以免点完消失像没反应
   if (currentFilter !== 'all' && currentFilter !== next) {
     currentFilter = 'all';
-    ['all', 'pending', 'pass', 'reject'].forEach((k) => {
-      const el = document.getElementById(`flt-${k}`);
-      if (el) el.className = k === 'all' ? 'py-1 rounded bg-slate-700 text-white' : 'py-1 rounded text-slate-400';
-    });
+    syncFilmFilterButtons();
   }
   renderThumbs();
   const tip = next === 'pass' ? '已标记：合格' : next === 'reject' ? '已标记：不合格' : '已标记：未验收';
@@ -1713,8 +1795,15 @@ function initQcStatusButtons() {
 }
 function setFilter(flt) {
   currentFilter = flt;
-  ['all','pending','pass','reject'].forEach(k => document.getElementById(`flt-${k}`).className = k===flt ? 'py-1 rounded bg-slate-700 text-white' : 'py-1 rounded text-slate-400');
+  if (flt === 'unlabeled') {
+    labelBrowseName = null;
+    labelBrowseInst = [];
+    labelBrowseIdx = -1;
+  }
+  syncFilmFilterButtons();
   renderThumbs();
+  syncLabelBrowseBar();
+  syncLabelFilterQuickBtns();
 }
 function toggleDockSide() {
   const p = document.getElementById('filmstripPanel');

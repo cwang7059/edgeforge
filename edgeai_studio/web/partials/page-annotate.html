@@ -124,8 +124,9 @@
           </div>
           <div class="w-full h-1 bg-slate-700 rounded-full overflow-hidden"><div id="progressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div></div>
           <div id="qcStatusStat" class="text-[10px] text-slate-500 leading-relaxed">合格 0 · 不合格 0 · 未验收 0</div>
-          <div class="grid grid-cols-4 gap-0.5 bg-black/20 p-0.5 rounded border border-slate-700/60 text-[10px]">
+          <div class="grid grid-cols-5 gap-0.5 bg-black/20 p-0.5 rounded border border-slate-700/60 text-[10px]">
             <button onclick="setFilter('all')" id="flt-all" class="py-1 rounded bg-slate-700 text-white" title="全部">全</button>
+            <button onclick="setFilter('unlabeled')" id="flt-unlabeled" class="py-1 rounded text-slate-400" title="未标注（0框）">空</button>
             <button onclick="setFilter('pending')" id="flt-pending" class="py-1 rounded text-slate-400" title="未验收">待</button>
             <button onclick="setFilter('pass')" id="flt-pass" class="py-1 rounded text-slate-400" title="质检合格">✓</button>
             <button onclick="setFilter('reject')" id="flt-reject" class="py-1 rounded text-slate-400" title="质检不合格">✕</button>
@@ -154,11 +155,15 @@
         <div id="panel-labels" class="hidden flex-1 p-3 overflow-y-auto space-y-3">
           <div class="space-y-2">
             <div class="flex items-start justify-between gap-2">
-              <div class="text-[11px] text-slate-400 leading-relaxed">点右侧数量查看该类全部实例；点行名选用；勾选可批量管理</div>
+              <div class="text-[11px] text-slate-400 leading-relaxed">点标签筛选对应素材（再点取消）；勾选用于批量管理</div>
               <div class="flex flex-wrap gap-1 justify-end shrink-0">
                 <button type="button" onclick="addLabelsBulk()" class="text-[11px] px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-blue-300 hover:border-blue-500/40" title="一次添加多个标签名">批量添加</button>
                 <button type="button" onclick="clearUnusedLabels()" class="text-[11px] px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-amber-300 hover:border-amber-500/40" title="删除当前任务中没有任何标注框的标签">清除未使用</button>
               </div>
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px]">
+              <button type="button" id="labelFilterAllBtn" onclick="showAllLabelFrames()" class="flex-1 px-2 py-1 rounded-md border border-blue-500/50 bg-blue-500/15 text-blue-200 font-medium text-left truncate" title="显示全部素材（取消按标签筛选）">全部素材 (0)</button>
+              <button type="button" id="labelFilterUnlabeledBtn" onclick="showUnlabeledFrames()" class="shrink-0 px-2 py-1 rounded-md border border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-white hover:border-slate-500" title="只看 0 框未标注素材">未标注</button>
             </div>
             <div id="labelBatchBar" class="flex flex-wrap items-center gap-1.5 text-[11px]">
               <button type="button" onclick="selectAllLabels()" class="px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-white hover:border-slate-500">全选</button>
