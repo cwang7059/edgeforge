@@ -10,6 +10,7 @@ let _aiLastPhase = '';
 let _aiIndeterminate = false;
 let _aiDownloadPct = null; // 有真实下载进度时不为 null
 let _aiModelsLoaded = false;
+let _aiModelsLoading = false;
 let _aiModelsSig = '';
 let _aiModelItems = [];
 let _aiModelFiltered = [];
@@ -120,6 +121,7 @@ function _syncAIModelHubSelect(hub) {
 }
 
 function onAIModelsListed(info) {
+  _aiModelsLoading = false;
   const sel = document.getElementById('aiModelSelect');
   const st = document.getElementById('aiInferStatus');
   if (!sel) return;
@@ -164,6 +166,13 @@ function onAIModelsListed(info) {
   _aiModelsLoaded = true;
   _aiModelsSig = sig;
   if (st) st.textContent = info.message || `已加载 ${models.length} 个模型`;
+}
+
+function preloadAIModels() {
+  if (location.protocol !== 'file:') return;
+  if (_aiModelsLoaded || _aiModelsLoading) return;
+  _aiModelsLoading = true;
+  studioBridge('studio://ai-models');
 }
 
 function _syncAIModelTrigger(fallbackText) {

@@ -463,10 +463,10 @@
       <div class="h-4 w-px bg-slate-700 hidden sm:block"></div>
 
       <nav class="theme-subpanel flex items-center bg-[#0B0F17] p-1 rounded-lg border border-slate-800">
-        <button onclick="switchPage('dataset')" id="nav-dataset" class="px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium shadow-sm transition cursor-pointer whitespace-nowrap">1. 数据集管理</button>
-        <button onclick="switchPage('annotate')" id="nav-annotate" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap">2. 智能标注与质检</button>
-        <button onclick="switchPage('train')" id="nav-train" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap">3. 模型训练</button>
-        <button onclick="switchPage('deploy')" id="nav-deploy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition flex items-center gap-1 cursor-pointer whitespace-nowrap">
+        <button onclick="switchPage('dataset')" onmouseenter="preloadPage('dataset')" id="nav-dataset" class="px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium shadow-sm transition cursor-pointer whitespace-nowrap">1. 数据集管理</button>
+        <button onclick="switchPage('annotate')" onmouseenter="preloadPage('annotate')" id="nav-annotate" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap">2. 智能标注与质检</button>
+        <button onclick="switchPage('train')" onmouseenter="preloadPage('train')" id="nav-train" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition cursor-pointer whitespace-nowrap">3. 模型训练</button>
+        <button onclick="switchPage('deploy')" onmouseenter="preloadPage('deploy')" id="nav-deploy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-blue-400 transition flex items-center gap-1 cursor-pointer whitespace-nowrap">
           4. 端侧部署 <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
         </button>
       </nav>

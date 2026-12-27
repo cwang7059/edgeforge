@@ -1754,9 +1754,11 @@ function selectFrame(idx, preferBoxId = null) {
 }
 
 function renderAll() {
+  if (typeof markStudioDataDirty === 'function') markStudioDataDirty();
   if (labelBrowseName) refreshLabelBrowseInstances();
   renderBoxes(); renderObjectsList(); renderLabelsList(); renderThumbs();
   syncLabelBrowseBar();
+  if (typeof _getAnnotateRenderSig === 'function') _lastAnnotateRenderSig = _getAnnotateRenderSig();
   const ds = document.getElementById('page-dataset');
   if (ds && !ds.classList.contains('hidden')) renderDatasetGrid();
   if (typeof scheduleSessionSave === 'function') scheduleSessionSave();

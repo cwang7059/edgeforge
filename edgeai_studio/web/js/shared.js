@@ -15,6 +15,21 @@ let currentFilter = 'all', dockSide = 'left', historyStack = [], playTimer = nul
 let trainDataset = null;
 let trainLastArtifact = null;
 let trainGpuEnv = null;
+let _studioDataVersion = 0;
+let _lastAnnotateRenderSig = '';
+let _bgPreloadStarted = false;
+let _bgPreloadTimers = [];
+
+function markStudioDataDirty() {
+  _studioDataVersion += 1;
+}
+function _getDatasetRenderSig() {
+  return `${_studioDataVersion}|${frames.length}`;
+}
+function _getAnnotateRenderSig() {
+  const lb = typeof labelBrowseName !== 'undefined' ? (labelBrowseName || '') : '';
+  return `${_studioDataVersion}|${frames.length}|${currentIndex}|${currentFilter}|${lb}|${selectedBoxId ?? ''}|${labels.length}`;
+}
 
 /**
  * 集中状态入口。新代码优先 `StudioState.x`；既有脚本继续用同名词法变量
@@ -223,7 +238,8 @@ function openAIModal() {
   }
   if (typeof _aiModelsLoaded !== 'undefined' && _aiModelsLoaded) return;
   if (st) st.textContent = '正在拉取 AnyLabeling 模型列表…';
-  studioBridge('studio://ai-models');
+  if (typeof preloadAIModels === 'function') preloadAIModels();
+  else studioBridge('studio://ai-models');
 }
 function openShortcutModal() { document.getElementById('shortcutModal').classList.remove('hidden'); }
 function toggleTheme() {
@@ -628,6 +644,46 @@ function onImportProgress(info) {
   });
 }
 
+// 单页轻量预热（供后台错峰队列与导航 Hover 共用，幂等不重复发桥接请求）
+function preloadPage(pageId) {
+  if (pageId === 'train') {
+    if (typeof refreshGpuEnv === 'function') refreshGpuEnv({ ifNeeded: true });
+    return;
+  }
+  if (pageId === 'deploy') {
+    if (typeof syncDeployArtifactUI === 'function') syncDeployArtifactUI();
+    if (typeof loadDevicesFromShell === 'function') loadDevicesFromShell({ ifNeeded: true });
+    return;
+  }
+  if (pageId === 'dataset') {
+    if (typeof requestExportedDatasetsList === 'function') requestExportedDatasetsList({ ifNeeded: true });
+    if (typeof renderDatasetGrid === 'function' && typeof _lastDatasetRenderSig !== 'undefined' && _lastDatasetRenderSig !== _getDatasetRenderSig()) {
+      renderDatasetGrid();
+    }
+    return;
+  }
+  if (pageId === 'annotate') {
+    if (typeof preloadAIModels === 'function') preloadAIModels();
+  }
+}
+
+// 首屏就绪后后台错峰预热各页数据（studioBridge 基于 location/单 iframe，必须串行错峰避免覆盖）
+function startBackgroundPreload() {
+  if (_bgPreloadStarted) return;
+  _bgPreloadStarted = true;
+  const queue = ['train', 'deploy', 'dataset', 'annotate'];
+  queue.forEach((pageId, idx) => {
+    const tid = setTimeout(() => {
+      const pageEl = document.getElementById(`page-${pageId}`);
+      // 仅对当前未展示的页面静默预热（或 AI 模型列表预热）
+      if (!pageEl || pageEl.classList.contains('hidden') || pageId === 'annotate') {
+        preloadPage(pageId);
+      }
+    }, 500 + idx * 300);
+    _bgPreloadTimers.push(tid);
+  });
+}
+
 // 始终使用本页 HTML 界面；标注能力由壳在后台对接
 function switchPage(pageId, fromShell, opts) {
   const skipRender = !!(opts && opts.skipRender);
@@ -657,23 +713,30 @@ function switchPage(pageId, fromShell, opts) {
   }
   if (skipRender) return;
   if (pageId === 'dataset') {
-    renderDatasetGrid();
     if (typeof switchDatasetTab === 'function') {
-      switchDatasetTab(typeof _datasetTab !== 'undefined' ? _datasetTab : 'samples');
-    } else if (typeof requestExportedDatasetsList === 'function') {
-      requestExportedDatasetsList();
+      switchDatasetTab(typeof _datasetTab !== 'undefined' ? _datasetTab : 'samples', { ifNeeded: true });
+    } else {
+      if (typeof _lastDatasetRenderSig === 'undefined' || _lastDatasetRenderSig !== _getDatasetRenderSig()) {
+        renderDatasetGrid();
+      }
+      if (typeof requestExportedDatasetsList === 'function') requestExportedDatasetsList({ ifNeeded: true });
     }
   }
   if (pageId === 'annotate') {
-    renderThumbs();
-    renderAll();
+    if (_lastAnnotateRenderSig !== _getAnnotateRenderSig()) {
+      renderAll();
+    }
     requestAnimationFrame(() => fitAnnotateCanvas());
   }
   if (pageId === 'train') {
     initTrainSplit();
-    refreshGpuEnv();
+    refreshGpuEnv({ ifNeeded: true });
   }
-  if (pageId === 'deploy') { syncDeployArtifactUI(); loadDevicesFromShell(); renderDevices(); }
+  if (pageId === 'deploy') {
+    syncDeployArtifactUI();
+    loadDevicesFromShell({ ifNeeded: true });
+    renderDevices();
+  }
 }
 
 // 壳导入图片/文件夹后回写到本页队列并进入标注页（附带同名 JSON 标注）
@@ -719,6 +782,7 @@ function onStudioImagesImported(payload) {
     return;
   }
   frames = mode === 'append' ? frames.concat(added) : added;
+  markStudioDataDirty();
   currentIndex = mode === 'append' ? Math.min(currentIndex, frames.length - 1) : 0;
   if (mode !== 'append') currentIndex = 0;
   if (typeof syncAllBoxColorsFromLabels === 'function') syncAllBoxColorsFromLabels();

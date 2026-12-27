@@ -160,8 +160,10 @@ function onExportYoloResult(info) {
 }
 
 let _datasetTab = 'samples';
+let _exportedDatasetsLoading = false;
+let _lastDatasetRenderSig = '';
 
-function switchDatasetTab(tab) {
+function switchDatasetTab(tab, opts) {
   _datasetTab = tab === 'exports' ? 'exports' : 'samples';
   const samples = document.getElementById('dsPanelSamples');
   const exports = document.getElementById('dsPanelExports');
@@ -173,19 +175,28 @@ function switchDatasetTab(tab) {
   const off = 'px-3.5 py-1.5 rounded-md text-slate-500 hover:text-slate-300 text-[12px] transition';
   if (btnS) btnS.className = _datasetTab === 'samples' ? on : off;
   if (btnE) btnE.className = _datasetTab === 'exports' ? on : off;
-  if (_datasetTab === 'exports') requestExportedDatasetsList();
-  else if (typeof renderDatasetGrid === 'function') renderDatasetGrid();
+  if (_datasetTab === 'exports') requestExportedDatasetsList(opts);
+  else if (typeof renderDatasetGrid === 'function') {
+    if (!(opts && opts.ifNeeded) || typeof _getDatasetRenderSig !== 'function' || _lastDatasetRenderSig !== _getDatasetRenderSig()) {
+      renderDatasetGrid();
+    }
+  }
 }
 
-function requestExportedDatasetsList() {
+function requestExportedDatasetsList(opts) {
   const el = document.getElementById('exportedDatasetsList');
+  const ifNeeded = !!(opts && opts.ifNeeded);
+  if (ifNeeded && ((el && el.dataset.loaded === '1') || _exportedDatasetsLoading)) return;
+  if (location.protocol !== 'file:') return;
   if (el && !el.dataset.loaded) {
     el.innerHTML = '<div class="py-6 text-center text-slate-500 text-[13px]">加载中…</div>';
   }
+  _exportedDatasetsLoading = true;
   studioBridge('studio://datasets-list');
 }
 
 function onExportedDatasetsListed(info) {
+  _exportedDatasetsLoading = false;
   const el = document.getElementById('exportedDatasetsList');
   if (!el) return;
   el.dataset.loaded = '1';
@@ -398,6 +409,7 @@ function onExportedDatasetLoadResult(info) {
 }
 
 function renderDatasetGrid() {
+  if (typeof _getDatasetRenderSig === 'function') _lastDatasetRenderSig = _getDatasetRenderSig();
   document.getElementById('dsVerifiedStat').textContent = `${frames.filter(f=>f.status!=='pending').length} / ${frames.length}`;
   document.getElementById('dsTotalCount').textContent = `${frames.length} 张`;
   document.getElementById('dsTotalBoxes').textContent = frames.reduce((a,f)=>a+f.boxes.length, 0);

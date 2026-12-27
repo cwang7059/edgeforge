@@ -2,6 +2,8 @@
 let _fixTrainEnvBusy = false;
 let _fixTrainEnvWatchdog = null;
 let _fixTrainEnvLastProgressAt = 0;
+let _gpuEnvLoading = false;
+let _gpuEnvLoadedAt = 0;
 const _FIX_ENV_STALL_UI_MS = 50000;
 const _FIX_ENV_STALL_HINT =
   '进度长时间无更新：可点「取消安装」后重试；或关闭应用，在项目目录手动执行：\n'
@@ -63,8 +65,11 @@ function _armFixTrainEnvWatchdog() {
   }, 5000);
 }
 
-function refreshGpuEnv() {
+function refreshGpuEnv(opts) {
+  const ifNeeded = !!(opts && opts.ifNeeded);
+  if (ifNeeded && (trainGpuEnv || _gpuEnvLoading)) return;
   if (location.protocol === 'file:') {
+    _gpuEnvLoading = true;
     studioBridge('studio://gpu-status');
     return;
   }
@@ -192,6 +197,8 @@ function _renderTrainEnvChip(c) {
 
 function onGpuEnv(info) {
   if (!info) return;
+  _gpuEnvLoading = false;
+  _gpuEnvLoadedAt = Date.now();
   trainGpuEnv = info;
   const banner = document.getElementById('trainGpuBanner');
   const title = document.getElementById('trainGpuTitle');

@@ -31,10 +31,19 @@ function openAddDeviceModal(editId) {
   document.getElementById('newDevRemote').value = d ? (d.remote_dir || '/userdata/models') : '/userdata/models';
   document.getElementById('addDeviceModal').classList.remove('hidden');
 }
-function loadDevicesFromShell() {
-  if (location.protocol === 'file:') studioBridge('studio://devices-load');
+let _devicesLoaded = false;
+let _devicesLoading = false;
+function loadDevicesFromShell(opts) {
+  const ifNeeded = !!(opts && opts.ifNeeded);
+  if (ifNeeded && (_devicesLoaded || _devicesLoading)) return;
+  if (location.protocol === 'file:') {
+    _devicesLoading = true;
+    studioBridge('studio://devices-load');
+  }
 }
 function onDevicesLoaded(info) {
+  _devicesLoaded = true;
+  _devicesLoading = false;
   const list = (info && info.devices) || [];
   devices = Array.isArray(list) ? list.map(d => ({
     id: d.id || _newDeviceId(),
