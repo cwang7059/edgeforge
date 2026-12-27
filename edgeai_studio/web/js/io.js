@@ -439,6 +439,7 @@ function getSessionPayload() {
       status: f.status || 'pending',
       note: f.note || '',
       vlmText: f.vlmText || '',
+      aiEmpty: !!f.aiEmpty,
       boxes: f.boxes || [],
     })),
   };
@@ -521,6 +522,7 @@ async function onStudioSessionLoaded(payload) {
         path: f.path || '',
         vlmText: f.vlmText || '',
         note: f.note || '',
+        aiEmpty: !!f.aiEmpty,
         boxes,
       };
     });

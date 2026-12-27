@@ -414,12 +414,23 @@ class AutoLabelWorker(StudioWorker):
                 if lb not in seen:
                     seen.add(lb)
                     label_names.append(lb)
-            frames_out.append(
+            frame_item = {
+                "path": path,
+                "boxes": boxes,
+                "labels": labels,
+                "count": len(boxes),
+            }
+            frames_out.append(frame_item)
+            done_n = i + 1
+            self.progress.emit(
                 {
-                    "path": path,
-                    "boxes": boxes,
-                    "labels": labels,
-                    "count": len(boxes),
+                    "status": "frame_done",
+                    "phase": "infer",
+                    "message": f"推理 {name}",
+                    "current": done_n,
+                    "total": total,
+                    "pct": int((done_n / total) * 100) if total else 100,
+                    "frame": frame_item,
                 }
             )
 

@@ -6,13 +6,42 @@
         <button type="button" onclick="_studioDialogCancel()" class="text-slate-400 hover:text-white transition">✕</button>
       </div>
       <div class="p-5 space-y-3">
-        <div id="studioDialogMessage" class="text-[13px] text-slate-300 leading-relaxed whitespace-pre-wrap"></div>
+        <div id="studioDialogMessage" class="text-[13px] text-slate-300 leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto break-words"></div>
         <input id="studioDialogInput" type="text" class="hidden theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2 text-[13px] text-slate-100 focus:outline-none focus:border-blue-500" />
         <textarea id="studioDialogTextarea" rows="6" class="hidden theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2 text-[13px] text-slate-100 focus:outline-none focus:border-blue-500 resize-y font-mono"></textarea>
       </div>
       <div class="px-5 py-3 border-t border-slate-800 flex justify-end gap-2">
         <button type="button" id="studioDialogCancelBtn" onclick="_studioDialogCancel()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white transition">取消</button>
         <button type="button" id="studioDialogOkBtn" onclick="_studioDialogOk()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 合并标签弹窗：下拉选已有标签或自定义新标签 -->
+  <div id="mergeLabelModal" class="hidden fixed inset-0 bg-black/75 z-[70] flex items-center justify-center p-4" onclick="if(event.target===this)closeModal('mergeLabelModal')">
+    <div class="theme-panel w-full max-w-sm bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden" onclick="event.stopPropagation()">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <span class="font-semibold text-sm theme-text-main">合并标签</span>
+        <button type="button" onclick="closeModal('mergeLabelModal')" class="text-slate-400 hover:text-white transition">✕</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <div>
+          <div class="text-[11px] text-slate-400 mb-1.5">待合并标签（<span id="mergeLabelSourceCount">0</span> 个）</div>
+          <div id="mergeLabelSources" class="max-h-24 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-lg bg-[#0B0F17] border border-slate-800"></div>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400 block mb-1.5" for="mergeLabelSelect">合并到目标标签</label>
+          <select id="mergeLabelSelect" onchange="syncMergeLabelTargetUI()" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2 text-[12px] text-slate-100 focus:outline-none focus:border-blue-500"></select>
+        </div>
+        <div id="mergeLabelCustomWrap" class="hidden">
+          <label class="text-[11px] text-slate-400 block mb-1.5" for="mergeLabelCustomInput">新标签名称</label>
+          <input id="mergeLabelCustomInput" type="text" placeholder="输入新的标签名…" class="theme-subpanel w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2 text-[12px] text-slate-100 focus:outline-none focus:border-blue-500" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmMergeSelectedLabels();}">
+        </div>
+        <div class="text-[10px] text-slate-500 leading-relaxed">保留目标标签颜色；选择已有标签会直接合并进去，选「自定义新标签…」可重命名。</div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-800 flex justify-end gap-2">
+        <button type="button" onclick="closeModal('mergeLabelModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white transition">取消</button>
+        <button type="button" onclick="confirmMergeSelectedLabels()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition">合并</button>
       </div>
     </div>
   </div>

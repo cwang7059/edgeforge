@@ -170,11 +170,14 @@
               <button type="button" onclick="selectUnusedLabels()" class="px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-white hover:border-slate-500" title="勾选没有任何标注框的标签">选未用</button>
               <button type="button" onclick="clearLabelSelection()" class="px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-white hover:border-slate-500">取消勾选</button>
               <span id="labelSelCount" class="text-slate-500 ml-0.5">已选 0</span>
-              <button type="button" id="labelBatchMergeBtn" onclick="mergeSelectedLabels()" disabled class="ml-auto px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed" title="将勾选标签合并为一个">合并</button>
-              <button type="button" id="labelBatchDeleteBtn" onclick="deleteSelectedLabels()" disabled class="px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed" title="删除勾选标签">删除</button>
+              <div class="flex items-center gap-1 ml-auto shrink-0">
+                <button type="button" id="labelBatchMergeBtn" onclick="mergeSelectedLabels()" disabled class="px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed" title="将勾选标签合并为一个">合并</button>
+                <button type="button" id="labelBatchDeleteBtn" onclick="deleteSelectedLabels()" disabled class="px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed" title="删除勾选标签">删除</button>
+              </div>
             </div>
           </div>
           <div id="labelsList" class="space-y-2"></div>
+          <div id="labelVirtualFilters" class="space-y-1.5"></div>
           <div class="pt-2 border-t border-slate-800 flex gap-1.5 items-center">
             <button type="button" id="newLabelColorSwatch" onclick="pickNewLabelColor()" class="w-8 h-8 rounded cursor-pointer border border-slate-600 shrink-0" style="background:#06b6d4" title="新标签颜色"></button>
             <input id="newLabelColor" type="hidden" value="#06b6d4" data-color="#06b6d4">

@@ -1076,6 +1076,7 @@ function syncLabelBrowseBar() {
 function frameMatchesCurrentFilter(f) {
   if (currentFilter === 'all') return true;
   if (currentFilter === 'unlabeled') return !frameHasAnnotations(f);
+  if (currentFilter === 'ai_empty') return !!(f && f.aiEmpty) && !frameHasAnnotations(f);
   return (f?.status || 'pending') === currentFilter;
 }
 
@@ -1104,6 +1105,47 @@ function syncLabelFilterQuickBtns() {
     unBtn.className = isUn
       ? 'shrink-0 px-2 py-1 rounded-md border border-amber-500/50 bg-amber-500/15 text-amber-200 font-medium'
       : 'shrink-0 px-2 py-1 rounded-md border border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-white hover:border-slate-500';
+  }
+  renderVirtualLabelFilters();
+}
+
+function renderVirtualLabelFilters() {
+  const wrap = document.getElementById('labelVirtualFilters');
+  if (!wrap) return;
+  const nAiEmpty = frames.filter((f) => !!(f && f.aiEmpty) && !frameHasAnnotations(f)).length;
+  const active = !labelBrowseName && currentFilter === 'ai_empty';
+  if (!nAiEmpty && !active) {
+    wrap.innerHTML = '';
+    return;
+  }
+  const cls = active
+    ? 'border-amber-500/70 bg-amber-500/15 text-amber-100'
+    : 'border-dashed border-slate-700 bg-[#0B0F17]/60 text-slate-400 hover:border-amber-500/50 hover:text-amber-200';
+  wrap.innerHTML = `
+    <div onclick="showAiEmptyFrames()" class="theme-subpanel flex items-center justify-between gap-2 p-2 rounded-lg border cursor-pointer transition ${cls}" title="仅用于筛选 AI 预标未检出目标的空帧，不写入标签库或导出数据集">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-4 h-4 rounded border border-dashed border-current/50 flex items-center justify-center text-[10px] shrink-0">?</span>
+        <span class="font-medium truncate">AI 未识别</span>
+      </div>
+      <span class="text-[10px] font-mono shrink-0 px-1.5 py-0.5 rounded bg-slate-800/90 text-amber-300">${nAiEmpty}</span>
+    </div>`;
+}
+
+function showAiEmptyFrames() {
+  if (!labelBrowseName && currentFilter === 'ai_empty') {
+    showAllLabelFrames();
+    return;
+  }
+  labelBrowseName = null;
+  labelBrowseInst = [];
+  labelBrowseIdx = -1;
+  currentFilter = 'ai_empty';
+  syncFilmFilterButtons();
+  const idx = frames.findIndex((f) => !!(f && f.aiEmpty) && !frameHasAnnotations(f));
+  if (idx >= 0) selectFrame(idx);
+  else {
+    renderAll();
+    showToast('暂无 AI 未识别的空帧');
   }
 }
 
@@ -1232,13 +1274,13 @@ function syncLabelBatchBar() {
   if (mergeBtn) {
     mergeBtn.disabled = !canMerge;
     mergeBtn.className = canMerge
-      ? 'ml-auto px-1.5 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-amber-300 hover:border-amber-500/40 cursor-pointer'
-      : 'ml-auto px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed';
+      ? 'px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 cursor-pointer'
+      : 'px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed';
   }
   if (delBtn) {
     delBtn.disabled = !canDel;
     delBtn.className = canDel
-      ? 'px-1.5 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-rose-400 hover:border-rose-500/40 cursor-pointer'
+      ? 'px-1.5 py-0.5 rounded border border-rose-500/50 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 cursor-pointer'
       : 'px-1.5 py-0.5 rounded border border-slate-700 text-slate-500 opacity-40 cursor-not-allowed';
   }
 }
@@ -1304,6 +1346,7 @@ function renderLabelsList() {
   document.getElementById('labelsList').innerHTML = labels.map((l, idx) => {
     const n = used.has(l.name) ? countBoxesWithLabel(l.name) : 0;
     const nameHtml = _escapeHtml(l.name);
+    const nameAttr = String(l.name).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     const checked = selectedLabelNames.has(l.name) ? 'checked' : '';
     const browsing = labelBrowseName === l.name;
     const rowBorder = browsing
@@ -1317,7 +1360,7 @@ function renderLabelsList() {
     return `
     <div onclick="onLabelRowClick(labels[${idx}].name)" class="theme-subpanel flex items-center justify-between gap-1.5 p-2 rounded-lg border cursor-pointer ${rowBorder}" title="点击筛选该类素材，再点取消">
       <div class="flex items-center gap-2 min-w-0 flex-1">
-        <input type="checkbox" ${checked} onclick="event.stopPropagation(); toggleLabelSelect(labels[${idx}].name, this.checked)" class="shrink-0 rounded border-slate-600 bg-[#0B0F17] text-blue-500 focus:ring-0 focus:ring-offset-0" title="勾选以批量操作">
+        <input type="checkbox" data-label-name="${nameAttr}" ${checked} onclick="event.stopPropagation();" onchange="toggleLabelSelect(this.dataset.labelName, this.checked)" class="shrink-0 rounded border-slate-600 bg-[#0B0F17] text-blue-500 focus:ring-0 focus:ring-offset-0" title="勾选以批量操作">
         <button type="button" onclick="event.stopPropagation(); pickLabelColor(${idx})" class="w-6 h-6 rounded border border-slate-600 shrink-0" style="background:${l.color}" title="标签颜色（同类框共用）"></button>
         <span class="font-medium truncate" title="${nameHtml}">${nameHtml}</span>
         ${countBtn}
@@ -1465,10 +1508,13 @@ async function deleteSelectedLabels() {
   if (!names.length) { showToast('请先勾选标签'); return; }
   let boxCount = 0;
   names.forEach((n) => { boxCount += countBoxesWithLabel(n); });
+  const preview = names.length > 15
+    ? `${names.slice(0, 15).join('、')} …等 ${names.length} 个`
+    : names.join('、');
   const ok = await studioConfirm(
     boxCount
-      ? `将删除 ${names.length} 个标签，并移除其下共 ${boxCount} 个标注框。\n\n${names.join('、')}`
-      : `将删除 ${names.length} 个未使用标签：\n${names.join('、')}`,
+      ? `将删除 ${names.length} 个标签，并移除其下共 ${boxCount} 个标注框。\n\n${preview}`
+      : `将删除 ${names.length} 个未使用标签：\n${preview}`,
     { title: '批量删除标签', okText: boxCount ? '删除并清框' : '删除', danger: true }
   );
   if (!ok) return;
@@ -1477,25 +1523,79 @@ async function deleteSelectedLabels() {
   const drop = new Set(names);
   labels = labels.filter((l) => !drop.has(l.name));
   selectedLabelNames.clear();
+  if (labelBrowseName && drop.has(labelBrowseName)) {
+    labelBrowseName = null;
+    labelBrowseInst = [];
+    labelBrowseIdx = -1;
+  }
   if (!labels.some((l) => l.name === activeLabel)) activeLabel = labels[0]?.name || '';
   renderAll();
   showToast(removed ? `已删除 ${names.length} 个标签，并移除 ${removed} 个框` : `已删除 ${names.length} 个标签`);
 }
 
-async function mergeSelectedLabels() {
+let _mergeLabelSourceNames = [];
+
+function syncMergeLabelTargetUI() {
+  const sel = document.getElementById('mergeLabelSelect');
+  const wrap = document.getElementById('mergeLabelCustomWrap');
+  const inp = document.getElementById('mergeLabelCustomInput');
+  if (!sel || !wrap) return;
+  const isCustom = sel.value === '__custom__';
+  wrap.classList.toggle('hidden', !isCustom);
+  if (isCustom && inp) setTimeout(() => inp.focus(), 20);
+}
+
+function mergeSelectedLabels() {
   pruneSelectedLabels();
   const names = labels.map((l) => l.name).filter((n) => selectedLabelNames.has(n));
   if (names.length < 2) { showToast('请至少勾选 2 个标签再合并'); return; }
-  const targetRaw = await studioPrompt(
-    `将合并为同一标签（保留目标色）。\n已选：${names.join('、')}`,
-    names[0],
-    { title: '合并标签', okText: '合并' }
-  );
-  if (targetRaw == null) return;
-  const target = String(targetRaw).trim();
-  if (!target) { showToast('请输入合并后的标签名'); return; }
-  if (labels.some((l) => l.name === target && !selectedLabelNames.has(l.name))) {
-    showToast(`「${target}」已存在且未在勾选中，请先勾选它或换名`);
+  const modal = document.getElementById('mergeLabelModal');
+  const srcEl = document.getElementById('mergeLabelSources');
+  const cntEl = document.getElementById('mergeLabelSourceCount');
+  const sel = document.getElementById('mergeLabelSelect');
+  const inp = document.getElementById('mergeLabelCustomInput');
+  if (!modal || !sel) return;
+  _mergeLabelSourceNames = names.slice();
+  if (cntEl) cntEl.textContent = String(names.length);
+  if (srcEl) {
+    srcEl.innerHTML = names.map((n) => {
+      const c = getLabelColor(n);
+      const cnt = countBoxesWithLabel(n);
+      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-[11px] text-slate-200"><span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${c}"></span><span class="truncate max-w-[10rem]">${_escapeHtml(n)}</span><span class="text-slate-500 font-mono text-[10px]">${cnt}</span></span>`;
+    }).join('');
+  }
+  const selectedSet = new Set(names);
+  const others = labels.map((l) => l.name).filter((n) => n && !selectedSet.has(n));
+  const optHtml = (n) => {
+    const esc = String(n).replace(/"/g, '&quot;');
+    return `<option value="${esc}">${_escapeHtml(n)} (${countBoxesWithLabel(n)})</option>`;
+  };
+  let html = `<optgroup label="已勾选标签">${names.map(optHtml).join('')}</optgroup>`;
+  if (others.length) {
+    html += `<optgroup label="其他已有标签">${others.map(optHtml).join('')}</optgroup>`;
+  }
+  html += `<option value="__custom__">＋ 自定义新标签…</option>`;
+  sel.innerHTML = html;
+  sel.value = names[0];
+  if (inp) inp.value = '';
+  syncMergeLabelTargetUI();
+  modal.classList.remove('hidden');
+}
+
+function confirmMergeSelectedLabels() {
+  const names = _mergeLabelSourceNames.filter((n) => labels.some((l) => l.name === n));
+  if (names.length < 2) {
+    closeModal('mergeLabelModal');
+    showToast('请至少勾选 2 个标签再合并');
+    return;
+  }
+  const sel = document.getElementById('mergeLabelSelect');
+  const inp = document.getElementById('mergeLabelCustomInput');
+  const isCustom = sel?.value === '__custom__';
+  const target = String(isCustom ? (inp?.value || '') : (sel?.value || '')).trim();
+  if (!target) {
+    showToast('请选择目标标签或输入新标签名');
+    if (isCustom && inp) inp.focus();
     return;
   }
   let targetLbl = labels.find((l) => l.name === target);
@@ -1518,9 +1618,14 @@ async function mergeSelectedLabels() {
     seen.add(l.name);
     return true;
   });
+  if (labelBrowseName && drop.has(labelBrowseName)) {
+    labelBrowseName = target;
+  }
   syncBoxesColorForLabel(target, targetLbl.color);
   selectedLabelNames.clear();
+  _mergeLabelSourceNames = [];
   activeLabel = target;
+  closeModal('mergeLabelModal');
   renderAll();
   showToast(renamed ? `已合并为「${target}」，更新 ${renamed} 个框` : `已合并为「${target}」`);
 }

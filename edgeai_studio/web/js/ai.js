@@ -11,6 +11,86 @@ let _aiIndeterminate = false;
 let _aiDownloadPct = null; // 有真实下载进度时不为 null
 let _aiModelsLoaded = false;
 let _aiModelsSig = '';
+let _aiStreamedPaths = new Set();
+let _aiLiveRenderTimer = null;
+let _aiLiveDirtyThumbs = false;
+let _aiLiveDirtyLabels = false;
+let _aiLiveDirtyCanvas = false;
+
+function _clearAILiveRender() {
+  if (_aiLiveRenderTimer) {
+    clearTimeout(_aiLiveRenderTimer);
+    _aiLiveRenderTimer = null;
+  }
+  _aiLiveDirtyThumbs = false;
+  _aiLiveDirtyLabels = false;
+  _aiLiveDirtyCanvas = false;
+}
+
+function _flushAILiveRender() {
+  _aiLiveRenderTimer = null;
+  const doCanvas = _aiLiveDirtyCanvas;
+  const doLabels = _aiLiveDirtyLabels;
+  const doThumbs = _aiLiveDirtyThumbs;
+  _aiLiveDirtyCanvas = false;
+  _aiLiveDirtyLabels = false;
+  _aiLiveDirtyThumbs = false;
+  if (doCanvas) {
+    if (typeof renderBoxes === 'function') renderBoxes();
+    if (typeof renderObjectsList === 'function') renderObjectsList();
+  }
+  if (doLabels) {
+    if (typeof renderLabelsList === 'function') renderLabelsList();
+  }
+  if (doThumbs) {
+    if (typeof renderThumbs === 'function') renderThumbs();
+  }
+  if (doLabels || doThumbs) {
+    if (typeof syncLabelBrowseBar === 'function') syncLabelBrowseBar();
+  }
+}
+
+function _scheduleAILiveRender({ canvas = false, labelsDirty = false, thumbs = false } = {}) {
+  if (canvas) _aiLiveDirtyCanvas = true;
+  if (labelsDirty) _aiLiveDirtyLabels = true;
+  if (thumbs) _aiLiveDirtyThumbs = true;
+  if (canvas) {
+    // 当前正在看的这一帧立刻刷新画布
+    if (typeof renderBoxes === 'function') renderBoxes();
+    if (typeof renderObjectsList === 'function') renderObjectsList();
+    _aiLiveDirtyCanvas = false;
+  }
+  if (!_aiLiveRenderTimer && (_aiLiveDirtyLabels || _aiLiveDirtyThumbs)) {
+    _aiLiveRenderTimer = setTimeout(_flushAILiveRender, 250);
+  }
+}
+
+function _applyOneAIFrame(r, conflict) {
+  if (!r || !r.path || r.error) return null;
+  const target = frames.find((f) => f && f.path === r.path);
+  if (!target) return null;
+  const boxes = Array.isArray(r.boxes) ? r.boxes : [];
+  if (target.path === frames[currentIndex]?.path) pushHistory();
+  if (conflict === 'merge') {
+    target.boxes = _mergeAiBoxes(target.boxes || [], boxes);
+  } else if (conflict === 'append') {
+    target.boxes = (target.boxes || []).concat(boxes);
+  } else {
+    target.boxes = boxes;
+  }
+  const hasBoxes = Array.isArray(target.boxes) && target.boxes.length > 0;
+  const aiEmptyChanged = !!target.aiEmpty !== !hasBoxes;
+  target.aiEmpty = !hasBoxes;
+  const newLabels = [];
+  (target.boxes || []).forEach((b) => { if (b && b.label) newLabels.push(b.label); });
+  return {
+    target,
+    boxCount: boxes.length,
+    isCurrent: target.path === frames[currentIndex]?.path,
+    newLabels,
+    aiEmptyChanged,
+  };
+}
 
 function _setTextStable(el, text, { title } = {}) {
   if (!el || text == null) return;
@@ -540,6 +620,41 @@ function onAIInferProgress(info) {
     });
     return;
   }
+  if (info.status === 'frame_done' && info.frame) {
+    const cur = info.current || 0;
+    const total = info.total || 0;
+    let pct = info.pct;
+    if (pct == null && total) pct = Math.round((cur / total) * 100);
+    _syncAIStatusMessage(info.message || `推理 ${cur}/${total}`, {
+      pct: pct || 0,
+      label: `推理 ${cur}/${total}`,
+      phase: total ? `${cur}/${total}` : '推理',
+      indeterminate: false,
+    });
+    const conflict = (_aiInferMode === 'batch')
+      ? 'replace'
+      : String(_aiConflictMode() || 'replace');
+    const applied = _applyOneAIFrame(info.frame, conflict);
+    if (applied) {
+      _aiStreamedPaths.add(info.frame.path);
+      let addedLabel = false;
+      if (applied.newLabels.length) {
+        const before = labels.length;
+        mergeImportedLabels(applied.newLabels, true);
+        if (labels.length !== before) addedLabel = true;
+        if (typeof syncAllBoxColorsFromLabels === 'function') syncAllBoxColorsFromLabels();
+      }
+      if (applied.isCurrent && frames[currentIndex]?.boxes?.length && !selectedBoxId) {
+        selectedBoxId = frames[currentIndex].boxes[frames[currentIndex].boxes.length - 1].id;
+      }
+      _scheduleAILiveRender({
+        canvas: applied.isCurrent,
+        labelsDirty: addedLabel || applied.boxCount > 0 || applied.aiEmptyChanged,
+        thumbs: applied.boxCount > 0 || cur === total,
+      });
+    }
+    return;
+  }
   if (phase === 'infer' || info.status === 'progress') {
     let pct = info.pct;
     if (pct == null && info.total) pct = Math.round(((info.current || 0) / info.total) * 100);
@@ -554,6 +669,8 @@ function onAIInferProgress(info) {
     return;
   }
   if (info.status === 'start') {
+    _clearAILiveRender();
+    _aiStreamedPaths.clear();
     _syncAIStatusMessage(info.message || '开始 AI 预标…', {
       pct: 4,
       label: '准备中',
@@ -571,6 +688,7 @@ function onAIInferProgress(info) {
 }
 
 function onAIInferResult(info) {
+  _clearAILiveRender();
   _setAIBusy(false);
   _clearAIDockHideTimer();
   _clearAIPulse();
@@ -581,6 +699,7 @@ function onAIInferResult(info) {
   if (modalHint) modalHint.className = 'text-[10px] text-slate-500 h-4 leading-4 truncate';
   const st = document.getElementById('aiInferStatus');
   if (!info || !info.ok) {
+    _aiStreamedPaths.clear();
     const msg = (info && info.message) || 'AI 预标失败';
     if (st) {
       st.className = 'text-[11px] text-rose-400 h-4 leading-4 truncate';
@@ -616,6 +735,13 @@ function onAIInferResult(info) {
     const r = byPath.get(f.path);
     if (r.error) return;
     const boxes = Array.isArray(r.boxes) ? r.boxes : [];
+    // 若已在推理过程中实时写入，不再重复追加（避免 append 模式双份框）
+    if (_aiStreamedPaths.has(f.path)) {
+      (f.boxes || []).forEach(b => { if (b && b.label) labelNames.push(b.label); });
+      boxCount += boxes.length;
+      applied += 1;
+      return;
+    }
     if (f.path === frames[currentIndex]?.path) pushHistory();
     if (conflict === 'merge') {
       f.boxes = _mergeAiBoxes(f.boxes || [], boxes);
@@ -624,10 +750,12 @@ function onAIInferResult(info) {
     } else {
       f.boxes = boxes;
     }
+    f.aiEmpty = !(Array.isArray(f.boxes) && f.boxes.length > 0);
     (f.boxes || []).forEach(b => { if (b && b.label) labelNames.push(b.label); });
     boxCount += boxes.length;
     applied += 1;
   });
+  _aiStreamedPaths.clear();
   mergeImportedLabels(labelNames, true);
   if (typeof syncAllBoxColorsFromLabels === 'function') syncAllBoxColorsFromLabels();
   if (frames[currentIndex]?.boxes?.length) {
