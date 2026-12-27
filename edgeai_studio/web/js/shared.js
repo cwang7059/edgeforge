@@ -67,7 +67,10 @@ const StudioState = {
   }
 };
 
-function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+function closeModal(id) {
+  if (id === 'aiModal' && typeof closeAIModelMenu === 'function') closeAIModelMenu();
+  document.getElementById(id).classList.add('hidden');
+}
 
 /** 关闭前任务摘要：有进行中任务或已导入样本时需二次确认 */
 function buildStudioCloseSummary() {

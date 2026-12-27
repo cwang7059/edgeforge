@@ -11,6 +11,10 @@ let _aiIndeterminate = false;
 let _aiDownloadPct = null; // 有真实下载进度时不为 null
 let _aiModelsLoaded = false;
 let _aiModelsSig = '';
+let _aiModelItems = [];
+let _aiModelFiltered = [];
+let _aiModelActiveIdx = -1;
+let _aiModelMenuOpen = false;
 let _aiStreamedPaths = new Set();
 let _aiLiveRenderTimer = null;
 let _aiLiveDirtyThumbs = false;
@@ -124,7 +128,15 @@ function onAIModelsListed(info) {
   if (!info || !info.ok || !models.length) {
     _aiModelsLoaded = false;
     _aiModelsSig = '';
-    sel.innerHTML = `<option value="">${(info && info.message) || '暂无可用检测模型'}</option>`;
+    const emptyMsg = (info && info.message) || '暂无可用检测模型';
+    sel.innerHTML = '';
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = emptyMsg;
+    sel.appendChild(opt);
+    _aiModelItems = [];
+    _syncAIModelTrigger(emptyMsg);
+    _renderAIModelList();
     if (st) st.textContent = (info && info.message) || '模型列表为空';
     return;
   }
@@ -134,14 +146,203 @@ function onAIModelsListed(info) {
     return;
   }
   const prev = sel.value;
-  sel.innerHTML = models.map(m =>
-    `<option value="${String(m.config_file).replace(/"/g, '&quot;')}">${m.display_name}${m.custom ? '（自定义）' : ''}</option>`
-  ).join('');
+  _aiModelItems = models.map(m => ({
+    value: String(m.config_file || ''),
+    label: `${m.display_name || m.config_file || ''}${m.custom ? '（自定义）' : ''}`,
+    custom: !!m.custom,
+  }));
+  sel.innerHTML = '';
+  _aiModelItems.forEach((item) => {
+    const opt = document.createElement('option');
+    opt.value = item.value;
+    opt.textContent = item.label;
+    sel.appendChild(opt);
+  });
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  _syncAIModelTrigger();
+  _renderAIModelList();
   _aiModelsLoaded = true;
   _aiModelsSig = sig;
   if (st) st.textContent = info.message || `已加载 ${models.length} 个模型`;
 }
+
+function _syncAIModelTrigger(fallbackText) {
+  const sel = document.getElementById('aiModelSelect');
+  const labelEl = document.getElementById('aiModelLabel');
+  if (!labelEl) return;
+  const curVal = sel ? sel.value : '';
+  const hit = _aiModelItems.find(item => item.value === curVal);
+  if (hit) {
+    labelEl.textContent = hit.label;
+    labelEl.title = hit.label;
+  } else if (fallbackText) {
+    labelEl.textContent = fallbackText;
+    labelEl.title = fallbackText;
+  } else if (sel && sel.options.length && sel.selectedIndex >= 0) {
+    const txt = sel.options[sel.selectedIndex].textContent || '';
+    labelEl.textContent = txt;
+    labelEl.title = txt;
+  }
+}
+
+function _renderAIModelList(scrollToSelected = false) {
+  const listEl = document.getElementById('aiModelList');
+  const sel = document.getElementById('aiModelSelect');
+  const searchEl = document.getElementById('aiModelSearch');
+  if (!listEl) return;
+  const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+  const curVal = sel ? sel.value : '';
+  _aiModelFiltered = q
+    ? _aiModelItems.filter(item => item.label.toLowerCase().includes(q) || item.value.toLowerCase().includes(q))
+    : _aiModelItems.slice();
+  listEl.innerHTML = '';
+  if (!_aiModelFiltered.length) {
+    _aiModelActiveIdx = -1;
+    const empty = document.createElement('div');
+    empty.className = 'px-3 py-4 text-center text-[11px] text-slate-500';
+    empty.textContent = _aiModelItems.length ? '未找到匹配的模型' : '暂无可用检测模型';
+    listEl.appendChild(empty);
+    return;
+  }
+  if (_aiModelActiveIdx < 0 || _aiModelActiveIdx >= _aiModelFiltered.length) {
+    const selIdx = _aiModelFiltered.findIndex(item => item.value === curVal);
+    _aiModelActiveIdx = selIdx >= 0 ? selIdx : 0;
+  }
+  let selectedNode = null;
+  _aiModelFiltered.forEach((item, idx) => {
+    const isSel = item.value === curVal;
+    const isAct = idx === _aiModelActiveIdx;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', isSel ? 'true' : 'false');
+    btn.dataset.idx = String(idx);
+    btn.className = 'ai-model-item' + (isSel ? ' is-selected' : '') + (isAct ? ' is-active' : '');
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'truncate min-w-0 flex-1';
+    nameSpan.textContent = item.label;
+    btn.appendChild(nameSpan);
+
+    if (isSel) {
+      const check = document.createElement('span');
+      check.className = 'ai-model-check';
+      check.textContent = '✓';
+      btn.appendChild(check);
+      selectedNode = btn;
+    }
+
+    btn.addEventListener('mouseenter', () => {
+      _setAIModelActiveIndex(idx, false);
+    });
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectAIModel(item.value);
+    });
+    listEl.appendChild(btn);
+  });
+  if (scrollToSelected && selectedNode) {
+    selectedNode.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function _setAIModelActiveIndex(idx, scroll = true) {
+  const listEl = document.getElementById('aiModelList');
+  if (!listEl || !_aiModelFiltered.length) return;
+  const next = Math.max(0, Math.min(_aiModelFiltered.length - 1, idx));
+  _aiModelActiveIdx = next;
+  const items = listEl.querySelectorAll('.ai-model-item');
+  items.forEach((el, i) => {
+    if (i === next) {
+      el.classList.add('is-active');
+      if (scroll) el.scrollIntoView({ block: 'nearest' });
+    } else {
+      el.classList.remove('is-active');
+    }
+  });
+}
+
+function selectAIModel(value) {
+  const sel = document.getElementById('aiModelSelect');
+  if (sel) sel.value = value;
+  _syncAIModelTrigger();
+  closeAIModelMenu();
+}
+
+function openAIModelMenu() {
+  const picker = document.getElementById('aiModelPicker');
+  const menu = document.getElementById('aiModelMenu');
+  const trigger = document.getElementById('aiModelTrigger');
+  const searchEl = document.getElementById('aiModelSearch');
+  if (!picker || !menu) return;
+  _aiModelMenuOpen = true;
+  picker.classList.add('open');
+  menu.classList.remove('hidden');
+  if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  if (searchEl) searchEl.value = '';
+  _aiModelActiveIdx = -1;
+  _renderAIModelList(true);
+  if (searchEl) {
+    requestAnimationFrame(() => searchEl.focus());
+  }
+}
+
+function closeAIModelMenu(restoreFocus = false) {
+  const picker = document.getElementById('aiModelPicker');
+  const menu = document.getElementById('aiModelMenu');
+  const trigger = document.getElementById('aiModelTrigger');
+  _aiModelMenuOpen = false;
+  if (picker) picker.classList.remove('open');
+  if (menu) menu.classList.add('hidden');
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus();
+  }
+}
+
+function toggleAIModelMenu() {
+  if (_aiModelMenuOpen) closeAIModelMenu();
+  else openAIModelMenu();
+}
+
+function onAIModelSearchInput() {
+  _aiModelActiveIdx = 0;
+  _renderAIModelList(false);
+}
+
+function onAIModelSearchKeydown(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeAIModelMenu(true);
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    _setAIModelActiveIndex(_aiModelActiveIdx + 1, true);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    _setAIModelActiveIndex(_aiModelActiveIdx - 1, true);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const item = _aiModelFiltered[_aiModelActiveIdx];
+    if (item) selectAIModel(item.value);
+  }
+}
+
+document.addEventListener('mousedown', (e) => {
+  if (!_aiModelMenuOpen) return;
+  const picker = document.getElementById('aiModelPicker');
+  if (picker && !picker.contains(e.target)) {
+    closeAIModelMenu();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (_aiModelMenuOpen && e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeAIModelMenu(true);
+  }
+}, true);
 
 function onAIModelHubChange() {
   const hubSel = document.getElementById('aiModelHubSelect');
